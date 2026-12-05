@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>DOM → формат: проверка конвертера</title>
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; margin: 24px; }
+  pre { background: #f6f7f9; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>DOM → формат</h1>
+
+<!-- Сценарий 1: обычная разметка, как у ChatGPT -->
+<div id="src">
+  <h2>Итоги недели</h2>
+  <p>Параграф с <strong>жирным текстом</strong>, <em>курсивом</em>, <code>инлайн-кодом</code>,
+     <del>зачёркнутым</del> и <a href="https://example.com">ссылкой</a>.</p>
+  <ul>
+    <li>Пункт А</li>
+    <li>Пункт Б с <em>курсивом</em>
+      <ul><li>Вложенный пункт</li><li>Второй вложенный</li></ul>
+    </li>
+  </ul>
+  <ol>
+    <li>Первый пункт</li>
+    <li>Второй пункт</li>
+  </ol>
+  <pre><code class="language-js">const sum = (a, b) =&gt; a + b;
+console.log(sum(2, 3));</code></pre>
+  <table>
+    <thead><tr><th>Метрика</th><th>План</th><th>Факт</th></tr></thead>
+    <tbody>
+      <tr><td>Выручка</td><td>1 200 000</td><td>1 350 000</td></tr>
+      <tr><td>NPS</td><td>45</td><td>51</td></tr>
+    </tbody>
+  </table>
+  <blockquote><p>Важно: сроки сдвигаются на неделю.</p></blockquote>
+  <p>Кнопка <button>Copy</button> и иконка <svg><path d="M0 0"/></svg> не должны попасть в вывод.</p>
+  <p>Строка один<br>Строка два</p>
+</div>
+
+<h2>HTML</h2>
+<pre id="out-html">—</pre>
+
+<h2>WhatsApp</h2>
+<pre id="out-plain">—</pre>
+
+<!-- Сценарий 2: кастомная обёртка + таблица на ARIA-ролях (как у Gemini) -->
+<div id="src2">
+  <message-content>
+    <div class="answer">
+      <h2>Заголовок</h2>
+      <p>Текст с <strong>жирным</strong>.</p>
+      <div role="table">
+        <div role="row">
+          <div role="columnheader">Этап / задача</div>
+          <div role="columnheader">Куда отдавать</div>
+        </div>
+        <div role="row">
+          <div role="cell">Архитектура, ТЗ и старт нового проекта</div>
+          <div role="cell">Antigravity</div>
+        </div>
+        <div role="row">
+          <div role="cell">Фронтенд и вёрстка интерфейсов</div>
+          <div role="cell">Antigravity</div>
+        </div>
+      </div>
+    </div>
+  </message-content>
+</div>
+
+<h2>Сценарий 2 — HTML</h2>
+<pre id="out-html2">—</pre>
+
+<script src="../src/converter.js"></script>
+<script>
+  var res = MDConv.convertDom(document.getElementById('src'));
+  document.getElementById('out-html').textContent = res.html;
+  document.getElementById('out-plain').textContent = res.plain;
+  document.body.setAttribute('data-blocks', res.blocks.map(function (b) { return b.type; }).join(','));
+
+  var res2 = MDConv.convertDom(document.getElementById('src2'));
+  document.getElementById('out-html2').textContent = res2.html;
+  document.body.setAttribute('data-blocks2', res2.blocks.map(function (b) { return b.type; }).join(','));
+</script>
+</body>
+</html>

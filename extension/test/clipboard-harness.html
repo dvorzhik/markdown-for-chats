@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Перехват кнопки «Скопировать»</title>
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; margin: 24px; }
+  pre { background: #f6f7f9; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Перехват async Clipboard API</h1>
+
+<pre id="out">ждём…</pre>
+
+<!-- подменяем сам буфер до загрузки патча -->
+<script>
+  window.__captured = [];
+  (function () {
+    var c = navigator.clipboard;
+    c.write = function (items) {
+      window.__captured.push({ kind: 'write', items: items });
+      return Promise.resolve();
+    };
+    c.writeText = function (text) {
+      window.__captured.push({ kind: 'writeText', text: text });
+      return Promise.resolve();
+    };
+  })();
+</script>
+
+<script src="../src/converter.js"></script>
+<script src="../src/clipboard-main.js"></script>
+
+<script>
+  (function () {
+    var out = document.getElementById('out');
+    var log = [];
+
+    function readHtml(item) {
+      if (!item || !item.getType) return Promise.resolve('(нет getType)');
+      return Promise.resolve(item.getType('text/html'))
+        .then(function (blob) { return blob.text(); })
+        .catch(function () { return '(нет text/html)'; });
+    }
+
+    function readPlain(item) {
+      if (!item || !item.getType) return Promise.resolve('');
+      return Promise.resolve(item.getType('text/plain'))
+        .then(function (blob) { return blob.text(); })
+        .catch(function () { return ''; });
+    }
+
+    var tableHtml = '<table><thead><tr><th>Этап</th><th>Куда</th></tr></thead>' +
+      '<tbody><tr><td>Архитектура</td><td>Antigravity</td></tr></tbody></table>';
+
+    var markdownDoc = '# Заголовок\n\nТекст с **жирным** словом и списком:\n\n- раз\n- два\n';
+
+    var codeOnly = '```js\nconst x = 1;\n```';
+
+    Promise.resolve()
+      // 1. кнопка положила HTML с таблицей
+      .then(function () {
+        return navigator.clipboard.write([new ClipboardItem({
+          'text/html': new Blob([tableHtml], { type: 'text/html' }),
+          'text/plain': new Blob(['ЭтапКудаАрхитектураAntigravity'], { type: 'text/plain' })
+        })]);
+      })
+      // 2. кнопка положила markdown текстом
+      .then(function () { return navigator.clipboard.writeText(markdownDoc); })
+      // 3. кнопка положила только код — трогать нельзя
+      .then(function () { return navigator.clipboard.writeText(codeOnly); })
+      .then(function () {
+        var jobs = window.__captured.map(function (entry, i) {
+          if (entry.kind === 'writeText') {
+            log.push('[' + i + '] writeText прошёл как есть:\n' + entry.text);
+            return Promise.resolve();
+          }
+          var item = entry.items[0];
+          return Promise.all([readHtml(item), readPlain(item)]).then(function (parts) {
+            log.push('[' + i + '] write → HTML:\n' + parts[0] + '\n\nPLAIN:\n' + parts[1]);
+          });
+        });
+        return Promise.all(jobs);
+      })
+      .then(function () {
+        out.textContent = log.join('\n\n--------------------\n\n') +
+          '\n\nвсего перехвачено: ' + window.__captured.length;
+        document.body.setAttribute('data-done', '1');
+      })
+      .catch(function (err) {
+        out.textContent = 'ОШИБКА: ' + err;
+      });
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Перехват кнопки «Скопировать ответ»</title>
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; margin: 24px; }
+  pre { background: #f6f7f9; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+  .actions { display: flex; gap: 8px; margin-top: 8px; }
+  button { padding: 6px 10px; }
+</style>
+</head>
+<body>
+<h1>Кнопка «Скопировать ответ»</h1>
+
+<div class="conversation">
+  <div class="response">
+    <message-content>
+      <div class="markdown">
+        <h2>Сравнение форматов</h2>
+        <p>Текст с <strong>жирным</strong> и <code>кодом</code>.</p>
+        <table>
+          <thead><tr><th>Критерий</th><th>Браузер</th></tr></thead>
+          <tbody><tr><td>Вызов и окно</td><td>Вкладка браузера</td></tr></tbody>
+        </table>
+      </div>
+    </message-content>
+    <div class="actions">
+      <button id="b-response" aria-label="Скопировать ответ">⧉</button>
+      <button id="b-code" aria-label="Скопировать код">⧉</button>
+      <button id="b-generic" aria-label="Копировать">⧉</button>
+    </div>
+  </div>
+</div>
+
+<pre id="out">—</pre>
+
+<script>
+  window.__MDCONV_FORCE_RESCUE = true;
+  window.__writes = [];
+  window.__pagePointerEvents = 0;
+
+  (function () {
+    var c = navigator.clipboard;
+    c.write = function (items) {
+      window.__writes.push(items);
+      return Promise.resolve();
+    };
+    c.writeText = function (text) {
+      window.__writes.push(text);
+      return Promise.resolve();
+    };
+  })();
+</script>
+
+<script src="../src/converter.js"></script>
+<script src="../src/content.js"></script>
+
+<script>
+  // Имитация обработчика Gemini: он регистрируется позже нас.
+  window.addEventListener('pointerdown', function () {
+    window.__pagePointerEvents++;
+  }, true);
+
+  (function () {
+    var out = document.getElementById('out');
+
+    function press(id) {
+      var btn = document.getElementById(id);
+
+      var down = new PointerEvent('pointerdown', {
+        bubbles: true, cancelable: true, button: 0
+      });
+      btn.dispatchEvent(down);
+
+      var click = new MouseEvent('click', { bubbles: true, cancelable: true });
+      btn.dispatchEvent(click);
+
+      return { down: down, click: click, writes: window.__writes.length };
+    }
+
+    var responsePress = press('b-response');
+    var writesAfterResponse = window.__writes.length;
+
+    var codePress = press('b-code');
+    var writesAfterCode = window.__writes.length;
+
+    var genericPress = press('b-generic');
+    var writesAfterGeneric = window.__writes.length;
+
+    var item = window.__writes[0] && window.__writes[0][0];
+    var htmlPromise = item
+      ? item.getType('text/html').then(function (blob) { return blob.text(); })
+      : Promise.resolve('');
+
+    htmlPromise.then(function (html) {
+      out.textContent =
+        'HTML:\n' + (html || '(пусто)') +
+        '\n\nresponse: prevented=' + responsePress.click.defaultPrevented +
+        ' | code: prevented=' + codePress.click.defaultPrevented +
+        ' | generic: prevented=' + genericPress.click.defaultPrevented +
+        '\nзаписей: ' + writesAfterResponse + ' → ' + writesAfterCode + ' → ' + writesAfterGeneric +
+        '\nобработчик страницы увидел pointerdown: ' + window.__pagePointerEvents;
+
+      var ok = html.indexOf('<b>') !== -1 &&
+        html.indexOf('<pre>') !== -1 &&
+        responsePress.click.defaultPrevented === true &&
+        codePress.click.defaultPrevented === false &&
+        genericPress.click.defaultPrevented === true &&
+        writesAfterResponse === 1 &&
+        writesAfterCode === 1 &&
+        writesAfterGeneric === 2 &&
+        window.__pagePointerEvents === 1;
+
+      document.body.setAttribute('data-ok', ok ? '1' : '0');
+    });
+  })();
+</script>
+</body>
+</html>

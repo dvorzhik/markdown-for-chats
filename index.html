@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#4f46e5">
+<title>Markdown для чатов</title>
+<style>
+  :root { --ink: #15181d; --muted: #5d6673; --line: #e3e6eb; --indigo: #4f46e5; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 18px;
+    background: radial-gradient(900px 420px at 50% -160px, #e9ebff 0%, rgba(233,235,255,0) 70%), #f4f5f7;
+    color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { margin: 0 0 10px; font-size: 28px; letter-spacing: -.02em; }
+  .lead { margin: 0 0 24px; color: var(--muted); }
+  .card {
+    display: block; text-decoration: none; color: inherit;
+    background: #fff; border: 1px solid var(--line); border-radius: 14px;
+    padding: 18px 20px; margin: 0 0 12px;
+    box-shadow: 0 1px 2px rgba(16,24,40,.04);
+  }
+  .card:hover { border-color: #c7cdfa; }
+  .card h2 { margin: 0 0 4px; font-size: 17px; color: var(--indigo); }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; }
+  footer { margin-top: 22px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Markdown для чатов</h1>
+  <p class="lead">Сохраняет форматирование при копировании ответов из ИИ-чатов
+    в Telegram, Gmail и WhatsApp.</p>
+
+  <a class="card" href="android/clipboard-inspector.html">
+    <h2>Инспектор буфера →</h2>
+    <p>Для телефона: вставь скопированный ответ и узнай, что именно попало в буфер.</p>
+  </a>
+
+  <a class="card" href="extension/README.md">
+    <h2>Расширение Chrome →</h2>
+    <p>Установка, возможности, ограничения и диагностика.</p>
+  </a>
+
+  <a class="card" href="round2-telegram.html">
+    <h2>Протокол замеров →</h2>
+    <p>Что переживает вставку в Telegram, Gmail и WhatsApp — и почему формат именно такой.</p>
+  </a>
+
+  <footer>Работает локально: ни страницы, ни расширение не отправляют данные в сеть.</footer>
+</div>
+</body>
+</html>

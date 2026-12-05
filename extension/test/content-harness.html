@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Проверка перехвата копирования</title>
+<style>
+  body { font: 15px/1.6 system-ui, sans-serif; margin: 24px; }
+  pre { background: #f6f7f9; padding: 12px; border-radius: 8px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<h1>Перехват Ctrl+C</h1>
+
+<h2>1. Структура в DOM</h2>
+<div id="src">
+  <h2>Итоги недели</h2>
+  <p>Параграф с <strong>жирным</strong>, <em>курсивом</em>, <code>кодом</code> и
+     <a href="https://example.com">ссылкой</a>.</p>
+  <ul><li>Пункт А</li><li>Пункт Б</li></ul>
+  <table>
+    <thead><tr><th>Метрика</th><th>Факт</th></tr></thead>
+    <tbody><tr><td>NPS</td><td>51</td></tr></tbody>
+  </table>
+</div>
+
+<h2>2. DOM пустой, HTML в буфере (shadow DOM)</h2>
+<p id="plain">Просто текст без разметки, который сам по себе конвертировать нечем.</p>
+
+<h2>3. В DOM нет таблицы, но в HTML из буфера она есть</h2>
+<div id="simple">
+  <h2>Заголовок</h2>
+  <p>Параграф без таблицы, но с <strong>жирным</strong> — формально уже «годный» результат.</p>
+</div>
+
+<h2>Результат</h2>
+<pre id="out">—</pre>
+<pre id="meta">—</pre>
+
+<script src="../src/converter.js"></script>
+<script src="../src/content.js"></script>
+<script>
+  (function () {
+    var out = document.getElementById('out');
+    var meta = document.getElementById('meta');
+    var log = [];
+
+    function dispatchCopy(target, initial) {
+      var range = document.createRange();
+      range.selectNodeContents(target);
+
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      var dt = new DataTransfer();
+      if (initial) {
+        Object.keys(initial).forEach(function (key) {
+          dt.setData(key, initial[key]);
+        });
+      }
+
+      var event;
+      try {
+        event = new ClipboardEvent('copy', {
+          clipboardData: dt, bubbles: true, cancelable: true
+        });
+      } catch (err) {
+        event = new Event('copy', { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: dt });
+      }
+
+      document.dispatchEvent(event);
+      return { dt: dt, event: event };
+    }
+
+    var tableHtml = '<table><thead><tr><th>Этап</th><th>Куда</th><th>Почему</th></tr></thead>' +
+      '<tbody><tr><td>Архитектура</td><td>Antigravity</td>' +
+      '<td>Флагманские модели собирают каркас проекта с нуля</td></tr></tbody></table>';
+
+    // 1
+    var first = dispatchCopy(document.getElementById('src'));
+    log.push('1) DOM:\n' + (first.dt.getData('text/html') || '(пусто)'));
+
+    // 2
+    var second = dispatchCopy(document.getElementById('plain'), {
+      'text/html': tableHtml,
+      'text/plain': 'Просто текст без разметки'
+    });
+    var secondHtml = second.dt.getData('text/html') || '(пусто)';
+    log.push('2) fallback HTML:\n' + secondHtml);
+
+    // 3
+    var third = dispatchCopy(document.getElementById('simple'), {
+      'text/html': '<div><h2>Заголовок</h2>' + tableHtml + '</div>',
+      'text/plain': 'Заголовок'
+    });
+    var thirdHtml = third.dt.getData('text/html') || '(пусто)';
+    log.push('3) выбор богатого источника:\n' + thirdHtml);
+
+    out.textContent = log.join('\n\n--------------------\n\n');
+
+    var fallbackWorked = secondHtml.indexOf('Архитектура') !== -1 &&
+      secondHtml.indexOf('<table') === -1;
+
+    var richerWorked = thirdHtml.indexOf('Архитектура') !== -1 &&
+      thirdHtml.indexOf('<table') === -1 &&
+      (thirdHtml.indexOf('<b>Архитектура</b>') !== -1 || thirdHtml.indexOf('<pre>') !== -1);
+
+    meta.textContent =
+      '1) prevented=' + first.event.defaultPrevented +
+      ' | 2) fallback=' + (fallbackWorked ? 'ок' : 'НЕТ') +
+      ' | 3) богатый источник=' + (richerWorked ? 'ок' : 'НЕТ');
+
+    var passed = first.event.defaultPrevented && fallbackWorked && richerWorked;
+    document.body.setAttribute('data-done', passed ? '3' : '0');
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Раунд 2 — что Telegram умеет из HTML</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --ink: #15181d; --muted: #5d6673;
+    --line: #e3e6eb; --indigo: #4f46e5; --indigo-soft: #eef0ff;
+    --ok: #0f7b53; --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--ink);
+    background: radial-gradient(900px 420px at 50% -160px, #e9ebff 0%, rgba(233,235,255,0) 70%), var(--bg);
+    font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 40px 20px 80px; }
+  .eyebrow {
+    display: inline-block; margin: 0 0 10px; font-size: 12px; font-weight: 700;
+    letter-spacing: .08em; text-transform: uppercase; color: var(--indigo);
+    background: var(--indigo-soft); padding: 5px 10px; border-radius: 999px;
+  }
+  h1 { margin: 0 0 10px; font-size: 32px; line-height: 1.12; letter-spacing: -.02em; }
+  .lead { margin: 0 0 20px; color: var(--muted); max-width: 800px; font-size: 15.5px; }
+  .warn {
+    margin: 0 0 26px; padding: 14px 16px; border-radius: 12px;
+    background: #fff8e6; border: 1px solid #f3dfae; color: #6b4e00; font-size: 14px;
+  }
+  .warn b { color: #4a3600; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 20px 22px; margin: 0 0 16px; box-shadow: 0 1px 2px rgba(16,24,40,.04);
+  }
+  .card h2 { margin: 0 0 6px; font-size: 18px; letter-spacing: -.01em; }
+  .card > .sub { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+  .test { border-left: 3px solid #c9cdfa; }
+  .test-head { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; }
+  .test-head h3 { margin: 0; font-size: 17px; letter-spacing: -.01em; }
+  .badge {
+    flex: 0 0 auto; width: 26px; height: 26px; border-radius: 8px;
+    background: var(--indigo-soft); color: var(--indigo);
+    font-size: 13px; font-weight: 700; display: grid; place-items: center;
+  }
+  .what { margin: 0 0 14px; color: var(--muted); font-size: 14px; }
+  .row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  button { font-family: inherit; }
+  button.primary {
+    appearance: none; border: 0; border-radius: 9px; background: var(--indigo); color: #fff;
+    font-size: 14px; font-weight: 600; line-height: 1; padding: 12px 20px; cursor: pointer;
+    transition: background .15s ease, transform .06s ease;
+  }
+  button.primary:hover { background: #4338ca; }
+  button.primary:active { transform: translateY(1px); }
+  button.ghost {
+    appearance: none; border: 1px solid var(--line); background: #fff; color: var(--muted);
+    border-radius: 9px; padding: 11px 16px; font-size: 13.5px; cursor: pointer;
+  }
+  .status { font-size: 13.5px; font-weight: 600; min-width: 90px; }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--bad); }
+
+  details.peek { margin: 14px 0 0; }
+  details.peek summary { cursor: pointer; font-size: 13px; color: var(--muted); list-style: none; user-select: none; }
+  details.peek summary::-webkit-details-marker { display: none; }
+  details.peek summary::before { content: "▸ "; color: #9aa3af; }
+  details.peek[open] summary::before { content: "▾ "; }
+  .peek-label {
+    margin: 12px 0 6px; font-size: 12px; font-weight: 700; letter-spacing: .04em;
+    text-transform: uppercase; color: #6b7280;
+  }
+  .dim { color: #9aa3af; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  pre.payload {
+    margin: 0; padding: 12px 14px; max-height: 260px; overflow: auto;
+    background: #f7f8fa; border: 1px solid #ebedf1; border-radius: 9px;
+    font: 12.5px/1.55 ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", Menlo, monospace;
+    color: #2b3138; white-space: pre-wrap; word-break: break-word;
+  }
+
+  .zone {
+    min-height: 90px; padding: 12px 14px; margin: 0 0 10px;
+    border: 1px dashed #cfd5dd; border-radius: 10px; background: #fbfcfd;
+    font-size: 14px; overflow-wrap: anywhere;
+  }
+  .zone:empty::before { content: attr(data-placeholder); color: #9aa3af; }
+  .zone table { border-collapse: collapse; font-size: 13px; }
+  .zone th, .zone td { border: 1px solid #d7dbe1; padding: 4px 8px; }
+  .zone pre { background: #f1f3f6; padding: 8px 10px; border-radius: 6px; overflow: auto; font-size: 12.5px; }
+
+  .checklist { display: grid; gap: 8px; margin: 16px 0 0; }
+  .check {
+    display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #2b3138;
+    cursor: pointer; padding: 9px 12px; border: 1px solid #ebedf1; border-radius: 9px; background: #fbfcfd;
+  }
+  .check:hover { border-color: #d7dce3; }
+  .check input { margin: 2px 0 0; width: 16px; height: 16px; accent-color: var(--indigo); flex: 0 0 auto; }
+  .check b { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; color: #4338ca; }
+
+  .matrix-wrap { overflow-x: auto; margin: 4px 0 16px; }
+  table.matrix { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.matrix th {
+    text-align: left; font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: .04em; color: #6b7280; padding: 8px 10px; border-bottom: 1px solid var(--line);
+  }
+  table.matrix td { padding: 8px 10px; border-bottom: 1px solid #f0f1f4; vertical-align: middle; }
+  table.matrix tr:last-child td { border-bottom: 0; }
+  table.matrix select {
+    font-family: inherit; font-size: 13px; color: #2b3138; padding: 6px 8px;
+    border: 1px solid var(--line); border-radius: 7px; background: #fff; min-width: 132px;
+  }
+  .comment-label { display: block; margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #3d4653; }
+  textarea {
+    width: 100%; font-family: inherit; font-size: 14px; color: var(--ink);
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+    background: #fbfcfd; resize: vertical; margin: 0 0 14px;
+  }
+  .note ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); font-size: 14px; }
+  .note li { margin: 0 0 6px; }
+  .note b { color: #2b3138; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">раунд 2 · только Telegram</div>
+    <h1>Что именно Telegram берёт из HTML</h1>
+    <p class="lead">Gmail и WhatsApp уже решены: HTML со стилями работает в Gmail, нативный markup — в WhatsApp.
+      Осталось понять, какие теги переживают вставку в Telegram Desktop, и собрать из них рабочий формат.</p>
+    <div class="warn">
+      <b>Важно:</b> перед каждой вставкой очищай поле ввода Telegram (Ctrl+A → Delete).
+      В прошлом раунде тесты C и E дали противоположные результаты на одинаковом HTML — похоже,
+      вставки наложились друг на друга. Так больше не будет.
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>Проверка буфера (по желанию)</h2>
+    <p class="sub">Скопируй тест, кликни в поле ниже и нажми Ctrl+V — увидишь, что реально лежит в буфере.</p>
+    <div id="zone" class="zone" contenteditable="true" spellcheck="false"
+         data-placeholder="Кликни сюда и вставь (Ctrl+V)"></div>
+    <details class="peek">
+      <summary>text/plain, который увидел браузер</summary>
+      <pre id="plain-out" class="payload">—</pre>
+    </details>
+  </section>
+
+  <section id="tests" aria-label="Тесты"></section>
+
+  <section class="card" id="ladder-card">
+    <h2>T4 — чек-лист: что выжило</h2>
+    <p class="sub">В тесте T4 каждый элемент пронумерован (1…17). Отметь галочкой то, что в Telegram
+      выглядит правильно. Это самая важная часть отчёта.</p>
+    <div class="checklist" id="ladder-checks"></div>
+  </section>
+
+  <section class="card">
+    <h2>Результаты T1, T2, T3, T5</h2>
+    <p class="sub">Для T4 отдельный чек-лист выше. Здесь — оценка целиком: <b>ок</b> — как в оригинале,
+      <b>частично</b> — форматирование есть, но что-то потерялось, <b>сломано</b> — символы разметки или каша.</p>
+    <div class="matrix-wrap">
+      <table class="matrix">
+        <thead>
+          <tr><th>Тест</th><th>Telegram Desktop</th><th>Gmail</th><th>WhatsApp</th></tr>
+        </thead>
+        <tbody id="matrix-body"></tbody>
+      </table>
+    </div>
+    <label class="comment-label" for="comment">Комментарий</label>
+    <textarea id="comment" rows="3"
+      placeholder="Что именно потерялось: например «таблица стала обычным текстом в одну строку»…"></textarea>
+    <div class="row">
+      <button type="button" id="copy-report" class="primary">Скопировать отчёт</button>
+      <span id="report-status" class="status" aria-live="polite"></span>
+      <button type="button" id="reset" class="ghost">Сбросить</button>
+    </div>
+  </section>
+
+  <section class="card note">
+    <h2>Что мы поймём</h2>
+    <ul>
+      <li><b>T1 vs T2.</b> Если работает только T2 — нативные приложения не понимают HTML-фрагмент,
+        нужен полный документ с doctype. Это чинится в расширении одной строкой.</li>
+      <li><b>T3.</b> Если Telegram сам распарсил markdown — можно вообще не возиться с HTML
+        и отдавать ему текст.</li>
+      <li><b>T4.</b> Покажет, какие блочные теги Telegram вообще не переваривает. Скорее всего
+        это заголовки, списки и таблица — у него нет таких сущностей, только bold/italic/code/pre/link/quote.</li>
+      <li><b>T5.</b> Кандидат в продакшн: заголовок жирным, списки текстовыми маркерами,
+        таблица и код в <code>&lt;pre&gt;</code>, абзацы через <code>&lt;br&gt;</code>.
+        Если он даёт «ок» или «почти ок» — архитектура готова, пишу расширение.</li>
+    </ul>
+  </section>
+</div>
+
+<!-- ======================= PAYLOADS ======================= -->
+
+<script type="text/plain" id="p-mini-plain">
+жирный, курсив, зачёркнуто, моно, ссылка
+</script>
+
+<script type="text/plain" id="p-t1">
+<b>жирный</b>, <i>курсив</i>, <s>зачёркнуто</s>, <code>моно</code>, <a href="https://example.com">ссылка</a>
+</script>
+
+<script type="text/plain" id="p-t2">
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><b>жирный</b>, <i>курсив</i>, <s>зачёркнуто</s>, <code>моно</code>, <a href="https://example.com">ссылка</a></body></html>
+</script>
+
+<script type="text/plain" id="p-md">
+# Заголовок
+
+**жирный**, __курсив__, ~~зачёркнуто~~, `моно`, [ссылка](https://example.com)
+
+```js
+const sum = (a, b) => a + b;
+```
+</script>
+
+<script type="text/plain" id="p-ladder">
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<b>1 жирный</b><br>
+<i>2 курсив</i><br>
+<s>3 зачёркнуто</s><br>
+<code>4 моно</code><br>
+<a href="https://example.com">5 ссылка</a><br>
+<br>
+6 строка после пустой строки<br>
+7 вторая строка подряд<br>
+<br>
+<pre>8 PRE первая строка
+9 PRE вторая строка</pre><br>
+<br>
+<blockquote>10 цитата</blockquote><br>
+<br>
+<h3>11 заголовок h3</h3><br>
+<br>
+<ul><li>12 пункт UL</li><li>13 второй пункт UL</li></ul><br>
+<ol><li>14 пункт OL</li><li>15 второй пункт OL</li></ol><br>
+<table border="1" cellpadding="4" cellspacing="0"><tr><td>16 ячейка</td><td>17 ячейка</td></tr></table>
+</body></html>
+</script>
+
+<script type="text/plain" id="p-cand">
+<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>
+<b>Отчёт по проекту «Альфа»</b><br><br>
+<b>Итоги недели</b><br><br>
+Параграф с <b>жирным текстом</b>, <i>курсивом</i>, <code>инлайн-кодом</code>, <s>зачёркнутым</s> и <a href="https://example.com">ссылкой</a>.<br><br>
+<b>Что сделано</b><br><br>
+1. Первый пункт<br>
+2. Второй пункт с <b>жирным</b> внутри<br>
+3. Третий пункт<br>
+&nbsp;&nbsp;&nbsp;&nbsp;1) Вложенный пункт<br>
+&nbsp;&nbsp;&nbsp;&nbsp;2) Ещё один вложенный<br><br>
+• Пункт А<br>
+• Пункт Б с <i>курсивом</i><br>
+&nbsp;&nbsp;&nbsp;&nbsp;• Вложенный пункт<br>
+&nbsp;&nbsp;&nbsp;&nbsp;• Второй вложенный<br><br>
+<b>Метрики</b><br><br>
+<pre>Метрика  План       Факт       Δ
+Выручка  1 200 000  1 350 000  +12,5%
+Клиенты  340        312        −8,2%
+NPS      45         51         +6</pre><br><br>
+<b>Код</b><br><br>
+<pre>const sum = (a, b) => a + b;
+console.log(sum(2, 3));</pre><br><br>
+<blockquote>Важно: сроки сдвигаются на неделю.</blockquote>
+</body></html>
+</script>
+
+<script type="text/plain" id="p-wa">
+*Отчёт по проекту «Альфа»*
+
+*Итоги недели*
+
+Параграф с *жирным текстом*, _курсивом_, `инлайн-кодом`, ~зачёркнутым~ и ссылкой: https://example.com
+
+*Что сделано*
+
+1. Первый пункт
+2. Второй пункт с *жирным* внутри
+3. Третий пункт
+   1) Вложенный пункт
+   2) Ещё один вложенный
+
+• Пункт А
+• Пункт Б с _курсивом_
+   • Вложенный пункт
+   • Второй вложенный
+
+*Метрики*
+
+```
+Метрика  План       Факт       Δ
+Выручка  1 200 000  1 350 000  +12,5%
+Клиенты  340        312        −8,2%
+NPS      45         51         +6
+```
+
+*Код*
+
+```
+const sum = (a, b) => a + b;
+console.log(sum(2, 3));
+```
+
+> Важно: сроки сдвигаются на неделю.
+</script>
+
+<!-- ======================= LOGIC ======================= -->
+
+<script>
+(function () {
+  'use strict';
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+
+  function readPayload(id) {
+    return document.getElementById(id).textContent.replace(/^\s*\n/, '').replace(/\s+$/, '');
+  }
+
+  var P = {
+    miniPlain: readPayload('p-mini-plain'),
+    t1: readPayload('p-t1'),
+    t2: readPayload('p-t2'),
+    md: readPayload('p-md'),
+    ladder: readPayload('p-ladder'),
+    cand: readPayload('p-cand'),
+    wa: readPayload('p-wa')
+  };
+
+  var TESTS = [
+    {
+      id: 't1', letter: 'T1', short: 'HTML-фрагмент',
+      title: 'Минимальный HTML-фрагмент',
+      what: 'Пять инлайн-тегов без обёртки: &lt;b&gt;, &lt;i&gt;, &lt;s&gt;, &lt;code&gt;, &lt;a&gt;. ' +
+            'Проверяем, читает ли Telegram HTML из буфера вообще.',
+      plain: P.miniPlain, html: P.t1, inMatrix: true
+    },
+    {
+      id: 't2', letter: 'T2', short: 'HTML-документ',
+      title: 'Тот же HTML, но полным документом',
+      what: 'Добавлены doctype, &lt;html&gt;, &lt;head&gt; с meta charset и &lt;body&gt;. ' +
+            'Если T2 работает, а T1 нет — нативные приложения не понимают фрагмент, и это лечится в расширении.',
+      plain: P.miniPlain, html: P.t2, inMatrix: true
+    },
+    {
+      id: 't3', letter: 'T3', short: 'markdown в plain',
+      title: 'Чистый markdown, без HTML',
+      what: 'Заголовок, **жирный**, __курсив__, ~~зачёркнуто~~, `моно`, ссылка и блок кода в backticks. ' +
+            'Если Telegram распарсил это сам — можно не возиться с HTML.',
+      plain: P.md, html: null, inMatrix: true
+    },
+    {
+      id: 't4', letter: 'T4', short: 'лестница тегов',
+      title: 'Лестница тегов: что выживает',
+      what: 'Каждый элемент пронумерован 1…17. Скопируй, вставь в Telegram и отметь в чек-листе ниже, ' +
+            'что выглядит правильно. Отдельно оценивать не нужно.',
+      plain: 'жирный, курсив, зачёркнуто, моно, ссылка. PRE блок. Цитата. Заголовок. Список. Таблица.',
+      html: P.ladder, inMatrix: false
+    },
+    {
+      id: 't5', letter: 'T5', short: 'кандидат в продакшн',
+      title: 'Кандидат: Telegram-формат',
+      what: 'Заголовки — жирной строкой, списки — текстовыми маркерами, таблица и код — в &lt;pre&gt;, ' +
+            'абзацы — через &lt;br&gt;. Полный HTML-документ. Это то, что расширение будет класть в буфер.',
+      plain: P.wa, html: P.cand, inMatrix: true
+    }
+  ];
+
+  var TARGETS = [
+    { id: 'tg', name: 'Telegram Desktop' },
+    { id: 'gmail', name: 'Gmail' },
+    { id: 'wa', name: 'WhatsApp' }
+  ];
+
+  // ---------- карточки ----------
+
+  var list = document.getElementById('tests');
+
+  TESTS.forEach(function (t) {
+    var card = document.createElement('article');
+    card.className = 'card test';
+    card.innerHTML =
+      '<div class="test-head">' +
+        '<span class="badge">' + t.letter + '</span>' +
+        '<h3>' + t.title + '</h3>' +
+      '</div>' +
+      '<p class="what">' + t.what + '</p>' +
+      '<div class="row">' +
+        '<button type="button" class="primary js-copy">Скопировать</button>' +
+        '<span class="status" aria-live="polite"></span>' +
+      '</div>' +
+      '<details class="peek">' +
+        '<summary>Что попадёт в буфер</summary>' +
+        '<div class="peek-label">text/plain <span class="dim">' + t.plain.length + ' симв.</span></div>' +
+        '<pre class="payload js-plain"></pre>' +
+        (t.html
+          ? '<div class="peek-label">text/html <span class="dim">' + t.html.length + ' симв.</span></div>' +
+            '<pre class="payload js-html"></pre>'
+          : '<div class="peek-label">text/html <span class="dim">не задаётся</span></div>') +
+      '</details>';
+
+    card.querySelector('.js-plain').textContent = t.plain;
+    if (t.html) card.querySelector('.js-html').textContent = t.html;
+
+    var status = card.querySelector('.status');
+    card.querySelector('.js-copy').addEventListener('click', function () {
+      setStatus(status, copyFlavors(t.plain, t.html));
+    });
+
+    list.appendChild(card);
+  });
+
+  // ---------- буфер ----------
+
+  function copyFlavors(plain, html) {
+    var ta = document.createElement('textarea');
+    ta.value = plain || ' ';
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;width:20px;height:20px;opacity:0;';
+    document.body.appendChild(ta);
+
+    function onCopy(e) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.clipboardData.setData('text/plain', plain || '');
+      if (html) e.clipboardData.setData('text/html', html);
+    }
+
+    document.addEventListener('copy', onCopy, true);
+
+    var ok = false;
+    try {
+      ta.focus();
+      ta.select();
+      ta.setSelectionRange(0, ta.value.length);
+      ok = document.execCommand('copy');
+    } catch (err) { ok = false; }
+
+    document.removeEventListener('copy', onCopy, true);
+    ta.remove();
+    return ok;
+  }
+
+  function setStatus(el, ok) {
+    el.textContent = ok ? '✓ в буфере' : '✕ не удалось';
+    el.className = 'status ' + (ok ? 'ok' : 'bad');
+    clearTimeout(el._timer);
+    el._timer = setTimeout(function () {
+      el.textContent = '';
+      el.className = 'status';
+    }, 2600);
+  }
+
+  // ---------- зона проверки ----------
+
+  var zone = document.getElementById('zone');
+  var plainOut = document.getElementById('plain-out');
+
+  zone.addEventListener('paste', function (e) {
+    var text = e.clipboardData.getData('text/plain') || '';
+    var html = e.clipboardData.getData('text/html');
+    plainOut.textContent =
+      (text ? text.slice(0, 700) + (text.length > 700 ? '\n…' : '') : '(пусто)') +
+      '\n\n— формат: ' + (html ? 'HTML + plain' : 'только plain');
+  });
+
+  // ---------- чек-лист ----------
+
+  var LADDER = [
+    ['inline', '1–5 · жирный, курсив, зачёркнуто, моно, ссылка'],
+    ['br', '6–7 · переносы строк (две строки, а не одна)'],
+    ['space', 'пустая строка между блоками (есть отступ?)'],
+    ['pre', '8–9 · PRE-блок (моноширинный, две строки)'],
+    ['quote', '10 · цитата (полоса слева или отступ)'],
+    ['h3', '11 · заголовок h3 (крупнее обычного текста)'],
+    ['ul', '12–13 · список UL (маркеры пунктов)'],
+    ['ol', '14–15 · список OL (нумерация)'],
+    ['table', '16–17 · таблица (ячейки, а не строка текста)']
+  ];
+
+  var checks = document.getElementById('ladder-checks');
+  LADDER.forEach(function (pair) {
+    var label = document.createElement('label');
+    label.className = 'check';
+    label.innerHTML =
+      '<input type="checkbox" data-label="' + pair[1] + '">' +
+      '<span><b>' + pair[0] + '</b> — ' + pair[1] + '</span>';
+    label.querySelector('input').addEventListener('change', save);
+    checks.appendChild(label);
+  });
+
+  // ---------- матрица ----------
+
+  var body = document.getElementById('matrix-body');
+  var matrixTests = TESTS.filter(function (t) { return t.inMatrix; });
+
+  matrixTests.forEach(function (t) {
+    var tr = document.createElement('tr');
+    var tdName = document.createElement('td');
+    tdName.innerHTML = '<b>' + t.letter + '</b> ' + t.short;
+    tr.appendChild(tdName);
+
+    TARGETS.forEach(function (target) {
+      var td = document.createElement('td');
+      var sel = document.createElement('select');
+      sel.dataset.test = t.id;
+      sel.dataset.t = target.id;
+      sel.innerHTML =
+        '<option value="">—</option>' +
+        '<option value="ok">ок</option>' +
+        '<option value="partial">частично</option>' +
+        '<option value="broken">сломано</option>';
+      sel.addEventListener('change', save);
+      td.appendChild(sel);
+      tr.appendChild(td);
+    });
+
+    body.appendChild(tr);
+  });
+
+  // ---------- отчёт ----------
+
+  var LABEL = { ok: 'ок', partial: 'частично', broken: 'сломано', '': 'не проверено' };
+
+  function buildReport() {
+    var out = 'РАУНД 2 — TELEGRAM\n' + new Date().toLocaleString('ru-RU') + '\n\n';
+
+    TARGETS.forEach(function (target) {
+      out += target.name + ':\n';
+      matrixTests.forEach(function (t) {
+        var sel = document.querySelector(
+          'select[data-test="' + t.id + '"][data-t="' + target.id + '"]'
+        );
+        out += '  ' + t.letter + '. ' + t.short + ' — ' + LABEL[sel.value] + '\n';
+      });
+      out += '\n';
+    });
+
+    out += 'T4 — что выжило в Telegram:\n';
+    document.querySelectorAll('#ladder-checks input[type="checkbox"]').forEach(function (cb) {
+      out += '  ' + (cb.checked ? '✓' : '✗') + ' ' + cb.dataset.label + '\n';
+    });
+
+    var comment = document.getElementById('comment').value.trim();
+    if (comment) out += '\nКомментарий: ' + comment + '\n';
+
+    return out;
+  }
+
+  var reportStatus = document.getElementById('report-status');
+
+  document.getElementById('copy-report').addEventListener('click', function () {
+    var ok = copyFlavors(buildReport(), null);
+    setStatus(reportStatus, ok);
+    if (ok) reportStatus.textContent = '✓ отчёт в буфере';
+  });
+
+  // ---------- сохранение ----------
+
+  var KEY = 'clipboard-test-r2';
+
+  function save() {
+    try {
+      var data = { comment: document.getElementById('comment').value, cells: {}, checks: {} };
+      document.querySelectorAll('select[data-test]').forEach(function (s) {
+        data.cells[s.dataset.test + '|' + s.dataset.t] = s.value;
+      });
+      document.querySelectorAll('#ladder-checks input').forEach(function (cb) {
+        data.checks[cb.dataset.label] = cb.checked;
+      });
+      localStorage.setItem(KEY, JSON.stringify(data));
+    } catch (err) { /* ignore */ }
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      var data = JSON.parse(raw);
+      document.getElementById('comment').value = data.comment || '';
+      document.querySelectorAll('select[data-test]').forEach(function (s) {
+        var v = data.cells && data.cells[s.dataset.test + '|' + s.dataset.t];
+        if (v) s.value = v;
+      });
+      document.querySelectorAll('#ladder-checks input').forEach(function (cb) {
+        if (data.checks && data.checks[cb.dataset.label]) cb.checked = true;
+      });
+    } catch (err) { /* ignore */ }
+  }
+
+  document.getElementById('comment').addEventListener('input', save);
+
+  document.getElementById('reset').addEventListener('click', function () {
+    document.querySelectorAll('select[data-test]').forEach(function (s) { s.value = ''; });
+    document.querySelectorAll('#ladder-checks input').forEach(function (cb) { cb.checked = false; });
+    document.getElementById('comment').value = '';
+    try { localStorage.removeItem(KEY); } catch (err) {}
+    zone.innerHTML = '';
+    plainOut.textContent = '—';
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

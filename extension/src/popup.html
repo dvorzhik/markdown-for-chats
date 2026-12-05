@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="popup.css">
+<title>Markdown для чатов</title>
+</head>
+<body>
+  <header>
+    <div class="titles">
+      <h1>Markdown для чатов</h1>
+      <p>Форматирование доезжает до Telegram и Gmail</p>
+    </div>
+    <label class="switch" title="Перехватывать копирование">
+      <input type="checkbox" id="enabled" checked>
+      <span class="track"><span class="knob"></span></span>
+    </label>
+  </header>
+
+  <section class="editor">
+    <div class="label-row">
+      <label for="md">Markdown</label>
+      <span class="hint" id="source-hint"></span>
+    </div>
+    <textarea id="md" spellcheck="false" placeholder="Выдели ответ в чате и нажми Ctrl+C — или вставь текст сюда"></textarea>
+    <div class="actions">
+      <button type="button" id="paste" class="ghost">Вставить</button>
+      <button type="button" id="copy" class="primary">Скопировать для чата</button>
+      <span id="status" class="status" aria-live="polite"></span>
+    </div>
+    <label class="opt">
+      <input type="checkbox" id="dashes" checked>
+      <span>Длинные тире → дефис</span>
+    </label>
+  </section>
+
+  <section class="preview">
+    <div class="tabs" role="tablist">
+      <button type="button" class="tab on" data-tab="rich" role="tab">Telegram / Gmail</button>
+      <button type="button" class="tab" data-tab="plain" role="tab">WhatsApp</button>
+    </div>
+    <div class="pane" id="pane-rich">
+      <div id="rich" class="bubble"><span class="empty">Пока пусто</span></div>
+    </div>
+    <div class="pane hidden" id="pane-plain">
+      <pre id="plain"></pre>
+    </div>
+  </section>
+
+  <footer>
+    <span class="dot"></span>
+    ChatGPT · Gemini · Claude · DeepSeek · Perplexity · Grok
+  </footer>
+
+  <script src="converter.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
