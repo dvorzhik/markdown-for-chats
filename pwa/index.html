@@ -61,7 +61,7 @@
     caret-color: transparent;
   }
   .drop:empty::before {
-    content: "Вставь сюда ответ из Gemini\A(долгое нажатие → «Вставить»)";
+    content: "Вставь сюда текст из чата с ИИ\A(долгое нажатие → «Вставить»)";
     white-space: pre-line;
   }
   .drop.used:empty::before { content: "Готово — результат ниже"; }
@@ -170,8 +170,9 @@
 <div class="wrap">
   <header>
     <h1>Markdown для чата</h1>
-    <p>Скопируй ответ в Gemini — здесь он превратится в текст с форматированием
-       для WhatsApp. Работает офлайн, никуда не отправляет данные.</p>
+    <p>Скопируй текст в чате с ИИ — он превратится в текст с форматированием
+       для Telegram, WhatsApp и почты. Заменяет длинные тире на дефис.
+       Работает офлайн, никуда не отправляет данные.</p>
   </header>
 
   <div class="card">
@@ -179,6 +180,10 @@
          role="textbox" aria-multiline="true" aria-label="Область вставки"></div>
     <div class="row">
       <button type="button" id="read" class="primary big">Вставить из буфера</button>
+    </div>
+    <div class="row hidden" id="actions-top">
+      <button type="button" id="copy-top" class="primary">Скопировать</button>
+      <button type="button" id="clear-top" class="ghost">Очистить</button>
     </div>
     <div class="row">
       <button type="button" id="install" class="ghost hidden">Установить приложение</button>
@@ -224,6 +229,7 @@
   var statusEl = document.getElementById('status');
   var dashesEl = document.getElementById('dashes');
   var installBtn = document.getElementById('install');
+  var actionsTop = document.getElementById('actions-top');
 
   var source = { html: '', text: '' };
   var current = null;
@@ -314,7 +320,7 @@
 
     verdictEl.className = 'verdict ' + (formatted ? 'good' : 'warn');
     verdictEl.textContent = formatted
-      ? 'Форматирование найдено — при вставке в WhatsApp оно сохранится.'
+      ? 'Форматирование найдено — при вставке в чат или письмо оно сохранится.'
       : 'В буфере только текст без разметки — форматировать нечего.';
 
     chipsEl.innerHTML = '';
@@ -337,6 +343,7 @@
     plainEl.textContent = current.plain;
 
     resultBox.classList.remove('hidden');
+    actionsTop.classList.remove('hidden');
     resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
@@ -438,7 +445,7 @@
     return done;
   }
 
-  document.getElementById('copy').addEventListener('click', function () {
+  function copyCurrent() {
     if (!current) return;
 
     if (navigator.clipboard && window.ClipboardItem) {
@@ -446,7 +453,7 @@
         'text/plain': new Blob([current.plain], { type: 'text/plain' }),
         'text/html': new Blob([current.html], { type: 'text/html' })
       })]).then(function () {
-        setStatus('ok', 'скопировано — вставляй в WhatsApp');
+        setStatus('ok', 'скопировано — вставляй в чат или письмо');
       }).catch(function () {
         if (legacyCopy(current.plain)) setStatus('ok', 'скопировано (только текст)');
         else setStatus('bad', 'не удалось скопировать');
@@ -456,15 +463,24 @@
 
     if (legacyCopy(current.plain)) setStatus('ok', 'скопировано (только текст)');
     else setStatus('bad', 'не удалось скопировать');
-  });
+  }
 
-  document.getElementById('clear').addEventListener('click', function () {
+  function clearAll() {
     source = { html: '', text: '' };
     current = null;
     resultBox.classList.add('hidden');
+    actionsTop.classList.add('hidden');
     drop.classList.remove('used');
     statusEl.textContent = '';
     statusEl.className = 'status';
+  }
+
+  ['copy', 'copy-top'].forEach(function (id) {
+    document.getElementById(id).addEventListener('click', copyCurrent);
+  });
+
+  ['clear', 'clear-top'].forEach(function (id) {
+    document.getElementById(id).addEventListener('click', clearAll);
   });
 
   dashesEl.addEventListener('change', function () {

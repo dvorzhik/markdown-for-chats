@@ -1,7 +1,7 @@
 /* Service worker: офлайн-кэш страницы и конвертера. */
 'use strict';
 
-var CACHE = 'md-chat-v1';
+var CACHE = 'md-chat-v2';
 
 var ASSETS = [
   './',
@@ -38,6 +38,23 @@ self.addEventListener('activate', function (event) {
 
 self.addEventListener('fetch', function (event) {
   if (event.request.method !== 'GET') return;
+
+  // Страницу всегда тянем из сети: иначе после обновления PWA показывала бы
+  // старую версию из кэша. Офлайн — отдаём кэш.
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request).then(function (response) {
+        var copy = response.clone();
+        caches.open(CACHE).then(function (cache) {
+          cache.put(event.request, copy);
+        });
+        return response;
+      }).catch(function () {
+        return caches.match('./index.html');
+      })
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then(function (hit) {

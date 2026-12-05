@@ -1,7 +1,7 @@
 {
   "name": "Markdown для чата",
   "short_name": "Markdown",
-  "description": "Превращает скопированный ответ из Gemini в текст с форматированием для WhatsApp",
+  "description": "Превращает текст из чата с ИИ в текст с форматированием для Telegram, WhatsApp и почты",
   "lang": "ru",
   "start_url": "./index.html",
   "scope": "./",
