@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5">
+<title>Markdown для чата</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<style>
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --ink: #15181d;
+    --muted: #5d6673;
+    --line: #e3e6eb;
+    --indigo: #4f46e5;
+    --indigo-soft: #eef0ff;
+    --ok: #0f7b53;
+    --warn: #b45309;
+    --bad: #b42318;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    padding: 18px 14px calc(28px + env(safe-area-inset-bottom));
+    background: var(--bg);
+    color: var(--ink);
+    font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .wrap { max-width: 700px; margin: 0 auto; }
+
+  header { margin: 2px 0 16px; }
+  h1 { margin: 0 0 6px; font-size: 23px; letter-spacing: -.01em; }
+  header p { margin: 0; color: var(--muted); font-size: 14.5px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+    margin: 0 0 12px;
+    box-shadow: 0 1px 2px rgba(16,24,40,.04);
+  }
+
+  .drop {
+    min-height: 120px;
+    padding: 16px;
+    border: 2px dashed #cfd5dd;
+    border-radius: 12px;
+    background: #fbfcfd;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1.5;
+    outline: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    caret-color: transparent;
+  }
+  .drop:empty::before {
+    content: "Вставь сюда ответ из Gemini\A(долгое нажатие → «Вставить»)";
+    white-space: pre-line;
+  }
+  .drop.used:empty::before { content: "Готово — результат ниже"; }
+  .drop:focus { border-color: #a5b4fc; background: #fff; }
+
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  button {
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    border-radius: 11px;
+    padding: 14px 18px;
+    min-height: 50px;
+    cursor: pointer;
+    flex: 1 1 auto;
+  }
+  button.primary { border: 0; background: var(--indigo); color: #fff; }
+  button.primary:active { background: #4338ca; }
+  button.ghost { border: 1px solid var(--line); background: #fff; color: var(--muted); }
+  button.big { width: 100%; font-size: 16px; padding: 16px; }
+
+  .hidden { display: none; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+  .chip {
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: var(--indigo-soft);
+    color: #4338ca;
+  }
+  .chip.muted { background: #f1f3f6; color: var(--muted); }
+
+  .verdict {
+    border-radius: 12px;
+    padding: 13px 15px;
+    margin-bottom: 14px;
+    border-left: 5px solid var(--line);
+    background: #f8f9fb;
+    font-size: 14px;
+  }
+  .verdict.good { border-left-color: var(--ok); background: #f0faf5; }
+  .verdict.warn { border-left-color: var(--warn); background: #fff8ec; }
+  .verdict.bad { border-left-color: var(--bad); background: #fdf3f2; }
+
+  .bubble {
+    padding: 14px;
+    border-radius: 14px;
+    background: #f8f9fb;
+    border: 1px solid #eef0f3;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .bubble h1, .bubble h2, .bubble h3 { font-size: 17px; margin: 10px 0 6px; }
+  .bubble b, .bubble strong { font-weight: 700; }
+  .bubble code {
+    font: 13px/1 ui-monospace, Consolas, monospace;
+    background: #eceff3; padding: 2px 5px; border-radius: 5px;
+  }
+  .bubble pre {
+    margin: 10px 0; padding: 10px; overflow: auto;
+    background: #eef1f5; border-radius: 8px;
+    font: 12.5px/1.5 ui-monospace, Consolas, monospace;
+  }
+  .bubble blockquote {
+    margin: 10px 0; padding: 4px 0 4px 11px;
+    border-left: 3px solid #cfd5dd; color: #4a535e;
+  }
+  .bubble a { color: #4338ca; }
+
+  details { margin-top: 10px; }
+  summary {
+    list-style: none; cursor: pointer; padding: 10px 0;
+    font-size: 14px; font-weight: 600; color: var(--muted);
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: " ▾"; }
+  details[open] summary::after { content: " ▴"; }
+
+  pre.plain {
+    margin: 0;
+    padding: 12px;
+    background: #f7f8fa;
+    border: 1px solid #ebedf1;
+    border-radius: 10px;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 320px;
+    overflow: auto;
+  }
+
+  .opt {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 12px; font-size: 14px; color: var(--muted); cursor: pointer;
+  }
+  .opt input { width: 16px; height: 16px; accent-color: var(--indigo); }
+
+  .status { font-size: 14px; font-weight: 600; align-self: center; }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Markdown для чата</h1>
+    <p>Скопируй ответ в Gemini — здесь он превратится в текст с форматированием
+       для WhatsApp. Работает офлайн, никуда не отправляет данные.</p>
+  </header>
+
+  <div class="card">
+    <div id="drop" class="drop" contenteditable="true" inputmode="none" spellcheck="false"
+         role="textbox" aria-multiline="true" aria-label="Область вставки"></div>
+    <div class="row">
+      <button type="button" id="read" class="primary big">Вставить из буфера</button>
+    </div>
+    <div class="row">
+      <button type="button" id="install" class="ghost hidden">Установить приложение</button>
+    </div>
+    <div class="row">
+      <span id="status" class="status" aria-live="polite"></span>
+    </div>
+  </div>
+
+  <section id="result" class="card hidden" aria-live="polite">
+    <div id="verdict" class="verdict"></div>
+    <div id="chips" class="chips"></div>
+    <div id="preview" class="bubble"></div>
+
+    <details>
+      <summary>Текст, который скопируется</summary>
+      <pre id="plain" class="plain"></pre>
+    </details>
+
+    <div class="row">
+      <button type="button" id="copy" class="primary">Скопировать</button>
+      <button type="button" id="clear" class="ghost">Очистить</button>
+    </div>
+
+    <label class="opt">
+      <input type="checkbox" id="dashes" checked>
+      <span>Длинные тире → дефис</span>
+    </label>
+  </section>
+</div>
+
+<script src="../extension/src/converter.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var drop = document.getElementById('drop');
+  var resultBox = document.getElementById('result');
+  var verdictEl = document.getElementById('verdict');
+  var chipsEl = document.getElementById('chips');
+  var previewEl = document.getElementById('preview');
+  var plainEl = document.getElementById('plain');
+  var statusEl = document.getElementById('status');
+  var dashesEl = document.getElementById('dashes');
+  var installBtn = document.getElementById('install');
+
+  var source = { html: '', text: '' };
+  var current = null;
+
+  var TYPE_LABELS = {
+    heading: 'заголовок', list: 'список', code: 'код',
+    table: 'таблица', quote: 'цитата', hr: 'разделитель'
+  };
+
+  function bodyOf(html) {
+    return html.replace(/^[\s\S]*?<body>/, '').replace(/<\/body>[\s\S]*$/, '');
+  }
+
+  function statsOf(result) {
+    var blocks = {};
+    var inline = {};
+    var runs = 0;
+
+    function scanRuns(list) {
+      if (!list) return;
+
+      list.forEach(function (run) {
+        if (run.b) inline.bold = (inline.bold || 0) + 1;
+        if (run.i) inline.italic = (inline.italic || 0) + 1;
+        if (run.s) inline.strike = (inline.strike || 0) + 1;
+        if (run.code) inline.code = (inline.code || 0) + 1;
+        if (run.href) inline.link = (inline.link || 0) + 1;
+        runs++;
+      });
+    }
+
+    function scanBlock(block) {
+      blocks[block.type] = (blocks[block.type] || 0) + 1;
+
+      scanRuns(block.runs);
+      scanRuns(block.head);
+      if (block.rows) block.rows.forEach(scanRuns);
+      if (block.blocks) block.blocks.forEach(scanBlock);
+
+      (block.items || []).forEach(function (item) {
+        scanRuns(item.runs);
+        (item.children || []).forEach(scanBlock);
+      });
+    }
+
+    (result.blocks || []).forEach(scanBlock);
+
+    return { blocks: blocks, inline: inline, runs: runs };
+  }
+
+  function hasFormatting(stats) {
+    return stats.runs > 0 ||
+      Object.keys(stats.blocks).some(function (type) { return type !== 'para'; });
+  }
+
+  function convert() {
+    if (!source.html && !source.text) return null;
+
+    var result = null;
+
+    if (source.html) {
+      try {
+        var doc = new DOMParser().parseFromString(source.html, 'text/html');
+        result = MDConv.convertDom(doc.body, { dashes: dashesEl.checked });
+      } catch (err) {
+        result = null;
+      }
+    }
+
+    if ((!result || !hasFormatting(statsOf(result))) && source.text) {
+      var fromText = MDConv.convertMarkdown(source.text, { dashes: dashesEl.checked });
+      if (!result || hasFormatting(statsOf(fromText))) result = fromText;
+    }
+
+    return result;
+  }
+
+  function render() {
+    current = convert();
+
+    if (!current) {
+      resultBox.classList.add('hidden');
+      return;
+    }
+
+    var stats = statsOf(current);
+    var formatted = hasFormatting(stats);
+
+    verdictEl.className = 'verdict ' + (formatted ? 'good' : 'warn');
+    verdictEl.textContent = formatted
+      ? 'Форматирование найдено — при вставке в WhatsApp оно сохранится.'
+      : 'В буфере только текст без разметки — форматировать нечего.';
+
+    chipsEl.innerHTML = '';
+
+    if (source.html) addChip('HTML');
+    if (source.text) addChip('plain');
+
+    Object.keys(stats.blocks).forEach(function (type) {
+      if (type === 'para') return;
+      var label = TYPE_LABELS[type] || type;
+      addChip(label + ' × ' + stats.blocks[type]);
+    });
+
+    Object.keys(stats.inline).forEach(function (key) {
+      var names = { bold: 'жирный', italic: 'курсив', strike: 'зачёркнутый', code: 'код', link: 'ссылка' };
+      addChip(names[key] + ' × ' + stats.inline[key]);
+    });
+
+    previewEl.innerHTML = bodyOf(current.html);
+    plainEl.textContent = current.plain;
+
+    resultBox.classList.remove('hidden');
+    resultBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function addChip(text) {
+    var chip = document.createElement('span');
+    chip.className = 'chip';
+    chip.textContent = text;
+    chipsEl.appendChild(chip);
+  }
+
+  function setStatus(kind, message) {
+    statusEl.textContent = message;
+    statusEl.className = 'status ' + kind;
+    setTimeout(function () {
+      if (statusEl.textContent === message) {
+        statusEl.textContent = '';
+        statusEl.className = 'status';
+      }
+    }, 2600);
+  }
+
+  function accept(html, text) {
+    if (!html && !text) {
+      setStatus('bad', 'в буфере пусто');
+      return;
+    }
+
+    source.html = html || '';
+    source.text = text || '';
+    drop.classList.add('used');
+    render();
+  }
+
+  /* ---------------- вставка вручную ---------------- */
+
+  drop.addEventListener('paste', function (e) {
+    var data = e.clipboardData;
+    if (!data) return;
+
+    e.preventDefault();
+    accept(data.getData('text/html'), data.getData('text/plain'));
+  });
+
+  /* ---------------- чтение буфера ---------------- */
+
+  document.getElementById('read').addEventListener('click', function () {
+    if (!navigator.clipboard || !navigator.clipboard.read) {
+      setStatus('bad', 'браузер не даёт доступ к буферу — вставь вручную');
+      return;
+    }
+
+    navigator.clipboard.read().then(function (items) {
+      var html = '';
+      var text = '';
+
+      var jobs = items.map(function (item) {
+        var tasks = [];
+
+        if (item.types.indexOf('text/html') !== -1) {
+          tasks.push(item.getType('text/html').then(function (blob) {
+            return blob.text();
+          }).then(function (value) { html = value; }).catch(function () {}));
+        }
+
+        if (item.types.indexOf('text/plain') !== -1) {
+          tasks.push(item.getType('text/plain').then(function (blob) {
+            return blob.text();
+          }).then(function (value) { text = value; }).catch(function () {}));
+        }
+
+        return Promise.all(tasks);
+      });
+
+      return Promise.all(jobs).then(function () {
+        accept(html, text);
+      });
+    }).catch(function () {
+      setStatus('bad', 'нет доступа к буферу — вставь вручную');
+    });
+  });
+
+  /* ---------------- копирование ---------------- */
+
+  function legacyCopy(text) {
+    var area = document.createElement('textarea');
+    area.value = text;
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    document.body.appendChild(area);
+    area.select();
+
+    var done = false;
+    try {
+      done = document.execCommand('copy');
+    } catch (err) {
+      done = false;
+    }
+
+    area.remove();
+    return done;
+  }
+
+  document.getElementById('copy').addEventListener('click', function () {
+    if (!current) return;
+
+    if (navigator.clipboard && window.ClipboardItem) {
+      navigator.clipboard.write([new ClipboardItem({
+        'text/plain': new Blob([current.plain], { type: 'text/plain' }),
+        'text/html': new Blob([current.html], { type: 'text/html' })
+      })]).then(function () {
+        setStatus('ok', 'скопировано — вставляй в WhatsApp');
+      }).catch(function () {
+        if (legacyCopy(current.plain)) setStatus('ok', 'скопировано (только текст)');
+        else setStatus('bad', 'не удалось скопировать');
+      });
+      return;
+    }
+
+    if (legacyCopy(current.plain)) setStatus('ok', 'скопировано (только текст)');
+    else setStatus('bad', 'не удалось скопировать');
+  });
+
+  document.getElementById('clear').addEventListener('click', function () {
+    source = { html: '', text: '' };
+    current = null;
+    resultBox.classList.add('hidden');
+    drop.classList.remove('used');
+    statusEl.textContent = '';
+    statusEl.className = 'status';
+  });
+
+  dashesEl.addEventListener('change', function () {
+    if (current) render();
+  });
+
+  /* ---------------- установка ---------------- */
+
+  var installEvent = null;
+
+  window.addEventListener('beforeinstallprompt', function (event) {
+    event.preventDefault();
+    installEvent = event;
+    installBtn.classList.remove('hidden');
+  });
+
+  installBtn.addEventListener('click', function () {
+    if (!installEvent) return;
+    installEvent.prompt();
+    installEvent = null;
+    installBtn.classList.add('hidden');
+  });
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
