@@ -187,3 +187,227 @@ test('код с решёткой не становится заголовком'
   assert.ok(html.includes('<pre># не заголовок</pre>'));
   assert.ok(!html.includes('<b># не заголовок</b>'));
 });
+
+test('заголовок с жирным текстом не даёт двойных звёздочек в WhatsApp', () => {
+  const { html, plain } = conv('### **1. Архитектура**');
+  assert.equal(plain, '*1. Архитектура*');
+  assert.ok(html.includes('<b>1. Архитектура</b>'));
+  assert.ok(!html.includes('<b><b>'));
+});
+
+test('жирный курсив ***текст*** и ___текст___', () => {
+  const { html, plain } = conv('Это ***очень важно*** и ___тоже___.');
+  assert.ok(html.includes('<b><i>очень важно</i></b>'));
+  assert.ok(html.includes('<b><i>тоже</i></b>'));
+  assert.ok(plain.includes('*_очень важно_*'));
+  assert.ok(plain.includes('*_тоже_*'));
+});
+
+test('подчёркивания внутри идентификаторов (foo__bar__baz, my_var_name) не становятся форматированием', () => {
+  const { html, plain } = conv('Переменные foo__bar__baz и my_var_name, а __жирный__ работает.');
+  assert.ok(!html.includes('<b>bar</b>'));
+  assert.ok(!html.includes('<i>var</i>'));
+  assert.ok(html.includes('<b>жирный</b>'));
+  assert.ok(plain.includes('foo__bar__baz'));
+  assert.ok(plain.includes('my_var_name'));
+  assert.ok(plain.includes('*жирный*'));
+});
+
+test('linkify не захватывает хвостовую пунктуацию и скобки', () => {
+  const { html, plain } = conv('Смотри (https://example.com/path), а также https://example.com/a_(b).');
+  assert.ok(html.includes('<a href="https://example.com/path">https://example.com/path</a>),'));
+  assert.ok(html.includes('<a href="https://example.com/a_(b)">https://example.com/a_(b)</a>.'));
+  assert.ok(plain.includes('(https://example.com/path),'));
+});
+
+test('таблица с разделителем из одного дефиса (GFM)', () => {
+  const { html } = conv('| A | B |\n| - | - |\n| 1 | 2 |');
+  assert.ok(html.includes('<pre>'));
+  assert.ok(html.includes('A'));
+});
+
+test('строка с ```text внутри блока кода не закрывает fence раньше времени', () => {
+  const { html } = conv('```\nпример\n```not-a-close\nконец\n```');
+  assert.ok(html.includes('```not-a-close'));
+  assert.ok(html.includes('конец'));
+});
+
+test('чекбоксы в markdown-списках превращаются в ☑ и ☐', () => {
+  const { html, plain } = conv('- [x] Сделано\n- [ ] В работе');
+  assert.ok(html.includes('☑ Сделано'));
+  assert.ok(html.includes('☐ В работе'));
+  assert.equal(plain, '☑ Сделано\n☐ В работе');
+});
+
+test('таблица с эмодзи в ячейках не разъезжается и не падает', () => {
+  const { html } = conv('| Пункт | Статус |\n|---|---|\n| Жирный | ✅ |\n| Таблицы | ❌ |');
+  assert.ok(html.includes('<pre>'));
+  assert.ok(html.includes('✅'));
+  assert.ok(html.includes('❌'));
+});
+
+/* ----------------------- DOM-парсер (без браузера) ----------------------- */
+
+function textNode(value) {
+  return { nodeType: 3, nodeValue: value, textContent: value };
+}
+
+function elNode(tag, attrs, kids) {
+  if (Array.isArray(attrs)) {
+    kids = attrs;
+    attrs = {};
+  }
+  attrs = attrs || {};
+  kids = (kids || []).map((k) => (typeof k === 'string' ? textNode(k) : k));
+  const tagName = tag.toUpperCase();
+
+  function allDescendants(node, pred, acc) {
+    for (const ch of node.childNodes || []) {
+      if (ch.nodeType === 1) {
+        if (pred(ch)) acc.push(ch);
+        allDescendants(ch, pred, acc);
+      }
+    }
+    return acc;
+  }
+
+  function matchSimple(el, sel) {
+    sel = sel.trim();
+    if (sel === 'input[type="checkbox"]') {
+      return el.tagName === 'INPUT' && el.getAttribute('type') === 'checkbox';
+    }
+    return el.tagName === sel.toUpperCase();
+  }
+
+  const node = {
+    nodeType: 1,
+    tagName,
+    className: attrs.class || '',
+    checked: !!attrs.checked,
+    childNodes: kids,
+    get children() {
+      return kids.filter((k) => k.nodeType === 1);
+    },
+    get textContent() {
+      return kids.map((k) => k.textContent).join('');
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attrs, name) ? String(attrs[name]) : null;
+    },
+    hasAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(attrs, name);
+    },
+    querySelector(sel) {
+      return this.querySelectorAll(sel)[0] || null;
+    },
+    querySelectorAll(sel) {
+      return allDescendants(this, (el) => matchSimple(el, sel), []);
+    },
+    contains(other) {
+      if (this === other) return true;
+      return allDescendants(this, (el) => el === other, []).length > 0;
+    }
+  };
+  return node;
+}
+
+test('DOM: pre с шапкой и кнопкой Copy берёт только содержимое <code>', () => {
+  const root = elNode('div', [
+    elNode('pre', [
+      elNode('div', [elNode('span', ['js']), elNode('button', ['Copy code'])]),
+      elNode('code', { class: 'language-js' }, ['const x = 1;\n'])
+    ])
+  ]);
+  const { html, plain } = C.convertDom(root);
+  assert.ok(html.includes('<pre>const x = 1;</pre>'));
+  assert.ok(!html.includes('Copy code'));
+  assert.ok(!html.includes('jsconst'));
+  assert.equal(plain, '```\nconst x = 1;\n```');
+});
+
+test('DOM: хвостовой пробел внутри <strong> выносится наружу маркеров WhatsApp', () => {
+  const root = elNode('div', [
+    elNode('p', [elNode('strong', ['Важно: ']), 'проверить релиз'])
+  ]);
+  const { plain } = C.convertDom(root);
+  assert.equal(plain, '*Важно:* проверить релиз');
+});
+
+test('DOM: смежные <b> склеиваются без разрыва звёздочек', () => {
+  const root = elNode('div', [
+    elNode('p', [elNode('b', ['раз']), elNode('b', [' два'])])
+  ]);
+  const { html, plain } = C.convertDom(root);
+  assert.ok(html.includes('<b>раз два</b>'));
+  assert.equal(plain, '*раз два*');
+});
+
+test('DOM: осиротевшие <li> и <tr> при частичном выделении сохраняют структуру', () => {
+  const listFrag = elNode('div', [
+    elNode('li', ['Первый']),
+    elNode('li', ['Второй'])
+  ]);
+  const listRes = C.convertDom(listFrag);
+  assert.equal(listRes.plain, '• Первый\n• Второй');
+
+  const tableFrag = elNode('div', [
+    elNode('tr', [elNode('td', ['Имя']), elNode('td', ['Значение'])]),
+    elNode('tr', [elNode('td', ['NPS']), elNode('td', ['51'])])
+  ]);
+  const tableRes = C.convertDom(tableFrag);
+  assert.ok(tableRes.html.includes('<pre>'));
+  assert.ok(tableRes.plain.includes('NPS'));
+});
+
+test('DOM: чекбоксы в списке становятся ☑ и ☐', () => {
+  const root = elNode('ul', [
+    elNode('li', [elNode('input', { type: 'checkbox', checked: true }), ' Готово']),
+    elNode('li', [elNode('input', { type: 'checkbox' }), ' Осталось'])
+  ]);
+  const { plain } = C.convertDom(root);
+  assert.equal(plain, '☑ Готово\n☐ Осталось');
+});
+
+test('профиль docs: семантический HTML (h2, p, ul/ol, table) при сохранении WhatsApp plain', () => {
+  const md = [
+    '## **Итоги**',
+    '',
+    'Абзац с **жирным** текстом.',
+    '',
+    '3. Третий',
+    '4. Четвёртый',
+    '',
+    '- [x] Готово',
+    '- [ ] В работе',
+    '',
+    '| Метрика | Значение |',
+    '|---|---:|',
+    '| NPS | 51 |'
+  ].join('\n');
+
+  const { html, plain } = C.convertMarkdown(md, { profile: 'docs' });
+  assert.ok(html.includes('<h2>Итоги</h2>'));
+  assert.ok(html.includes('<p>Абзац с <b>жирным</b> текстом.</p>'));
+  assert.ok(html.includes('<ol start="3"><li>Третий</li><li>Четвёртый</li></ol>'));
+  assert.ok(html.includes('<ul><li>☑ Готово</li><li>☐ В работе</li></ul>'));
+  assert.ok(html.includes('<table '));
+  assert.ok(html.includes('<th '));
+  assert.ok(html.includes('text-align:right;'));
+  assert.ok(html.includes('51</td>'));
+  assert.ok(plain.includes('*Итоги*'));
+  assert.ok(plain.includes('☑ Готово'));
+});
+
+test('профиль docs для DOM: таблица не превращается в карточки и pre', () => {
+  const root = elNode('div', [
+    elNode('h3', ['Сравнение']),
+    elNode('table', [
+      elNode('thead', [elNode('tr', [elNode('th', ['Этап']), elNode('th', ['Очень подробное описание колонки'])])]),
+      elNode('tbody', [elNode('tr', [elNode('td', ['Старт']), elNode('td', ['Длинный текст который в режиме chat ушёл бы в карточки вместо таблицы'])])])
+    ])
+  ]);
+  const { html } = C.convertDom(root, { profile: 'docs' });
+  assert.ok(html.includes('<h3>Сравнение</h3>'));
+  assert.ok(html.includes('<table '));
+  assert.ok(!html.includes('<pre'));
+});

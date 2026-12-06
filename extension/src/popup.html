@@ -9,7 +9,7 @@
   <header>
     <div class="titles">
       <h1>Markdown для чатов</h1>
-      <p>Форматирование доезжает до Telegram и Gmail</p>
+      <p>Форматирование доезжает до Telegram, Gmail и Docs</p>
     </div>
     <label class="switch" title="Перехватывать копирование">
       <input type="checkbox" id="enabled" checked>
@@ -18,11 +18,19 @@
   </header>
 
   <section class="editor">
-    <div class="label-row">
-      <label for="md">Markdown</label>
-      <span class="hint" id="source-hint"></span>
+    <div class="profile-row" role="radiogroup" aria-label="Режим форматирования">
+      <button type="button" class="seg on" data-profile="chat" role="radio" aria-checked="true">Чаты (TG / WA)</button>
+      <button type="button" class="seg" data-profile="docs" role="radio" aria-checked="false">Почта / Доки</button>
     </div>
-    <textarea id="md" spellcheck="false" placeholder="Выдели ответ в чате и нажми Ctrl+C — или вставь текст сюда"></textarea>
+
+    <div class="label-row">
+      <label for="md">Текст или Markdown</label>
+      <div class="label-right">
+        <span class="hint" id="source-hint"></span>
+        <button type="button" id="clear" class="link-btn hidden">Очистить</button>
+      </div>
+    </div>
+    <textarea id="md" spellcheck="false" placeholder="Выдели ответ в чате и нажми Ctrl+C — или вставь текст/HTML сюда"></textarea>
     <div class="actions">
       <button type="button" id="paste" class="ghost">Вставить</button>
       <button type="button" id="copy" class="primary">Скопировать для чата</button>
@@ -36,7 +44,7 @@
 
   <section class="preview">
     <div class="tabs" role="tablist">
-      <button type="button" class="tab on" data-tab="rich" role="tab">Telegram / Gmail</button>
+      <button type="button" class="tab on" id="tab-rich" data-tab="rich" role="tab">Telegram / Gmail</button>
       <button type="button" class="tab" data-tab="plain" role="tab">WhatsApp</button>
     </div>
     <div class="pane" id="pane-rich">
@@ -48,8 +56,8 @@
   </section>
 
   <footer>
-    <span class="dot"></span>
-    ChatGPT · Gemini · Claude · DeepSeek · Perplexity · Grok
+    <span class="dot" id="site-dot"></span>
+    <span id="site-status">ChatGPT · Gemini · Claude · DeepSeek · Perplexity · Grok</span>
   </footer>
 
   <script src="converter.js"></script>

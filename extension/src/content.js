@@ -20,40 +20,53 @@
 
   var enabled = true;
   var dashes = true;
+  var profile = 'chat';
+  var bypassSelfCopy = false;
+  var lastRaw = null;
   var toastHost = null;
   var toastBox = null;
+  var toastTitle = null;
+  var toastSub = null;
+  var toastUndo = null;
   var toastTimer = null;
+  var toastHover = false;
 
   try {
-    chrome.storage.sync.get({ enabled: true, dashes: true }, function (cfg) {
+    chrome.storage.sync.get({ enabled: true, dashes: true, profile: 'chat' }, function (cfg) {
       enabled = cfg.enabled !== false;
       dashes = cfg.dashes !== false;
-      syncDashFlag();
+      profile = cfg.profile === 'docs' ? 'docs' : 'chat';
+      syncFlags();
     });
     chrome.storage.onChanged.addListener(function (changes, area) {
       if (area !== 'sync') return;
       if (changes.enabled) enabled = changes.enabled.newValue !== false;
-      if (changes.dashes) {
-        dashes = changes.dashes.newValue !== false;
-        syncDashFlag();
-      }
+      if (changes.dashes) dashes = changes.dashes.newValue !== false;
+      if (changes.profile) profile = changes.profile.newValue === 'docs' ? 'docs' : 'chat';
+      syncFlags();
     });
   } catch (err) {
     /* страница вне контекста расширения — работаем с настройками по умолчанию */
   }
 
   // Скрипт в MAIN world не имеет доступа к chrome.storage, поэтому узнаёт
-  // настройку через атрибут на <html>.
-  function syncDashFlag() {
+  // настройки через атрибуты на <html>.
+  function syncFlags() {
     try {
       if (document.documentElement) {
+        document.documentElement.dataset.mdconvEnabled = enabled ? '1' : '0';
         document.documentElement.dataset.mdconvDashes = dashes ? '1' : '0';
+        document.documentElement.dataset.mdconvProfile = profile;
       }
     } catch (err) { /* ignore */ }
   }
 
-  syncDashFlag();
-  document.addEventListener('DOMContentLoaded', syncDashFlag);
+  function convOptions() {
+    return { dashes: dashes, profile: profile };
+  }
+
+  syncFlags();
+  document.addEventListener('DOMContentLoaded', syncFlags);
 
   function log() {
     try {
@@ -98,7 +111,7 @@
   function fromFragment(fragment) {
     if (!fragment) return null;
     try {
-      return window.MDConv.convertDom(fragment, { dashes: dashes });
+      return window.MDConv.convertDom(fragment, convOptions());
     } catch (err) {
       return null;
     }
@@ -135,7 +148,7 @@
     try {
       var doc = new DOMParser().parseFromString(html, 'text/html');
       if (!doc || !doc.body) return null;
-      return window.MDConv.convertDom(doc.body, { dashes: dashes });
+      return window.MDConv.convertDom(doc.body, convOptions());
     } catch (err) {
       return null;
     }
@@ -144,14 +157,67 @@
   function fromPlainText(text) {
     if (!text || text.length < 40) return null;
     try {
-      return window.MDConv.convertMarkdown(text, { dashes: dashes });
+      return window.MDConv.convertMarkdown(text, convOptions());
     } catch (err) {
       return null;
     }
   }
 
+  // Если выделение целиком внутри семантического элемента (заголовка, цитаты,
+  // кода, списка или таблицы), range.cloneContents() теряет внешнюю обёртку.
+  // Аккуратно восстанавливаем контекст предков.
+  function wrapSelectionFragment(fragment, range) {
+    if (!fragment || !range) return fragment;
+
+    var cur = range.commonAncestorContainer;
+    if (cur && cur.nodeType !== 1) cur = cur.parentElement;
+    if (!cur) return fragment;
+
+    var hasLi = !!(fragment.querySelector && fragment.querySelector('li'));
+    var hasTr = !!(fragment.querySelector && fragment.querySelector('tr, thead, tbody, tfoot'));
+
+    var wrapped = fragment;
+    for (var depth = 0; cur && depth < 6; depth++, cur = cur.parentElement) {
+      var tag = cur.tagName;
+      if (!tag || tag === 'BODY' || tag === 'HTML') break;
+
+      var wrapTag = null;
+      if (tag === 'B' || tag === 'STRONG' || tag === 'I' || tag === 'EM' ||
+          tag === 'S' || tag === 'DEL' || tag === 'STRIKE' || tag === 'CODE' ||
+          tag === 'A' || tag === 'PRE' || tag === 'BLOCKQUOTE' || /^H[1-6]$/.test(tag)) {
+        wrapTag = tag;
+      } else if ((tag === 'UL' || tag === 'OL') && hasLi) {
+        wrapTag = tag;
+        hasLi = false;
+      } else if (tag === 'TABLE' && hasTr) {
+        wrapTag = tag;
+        hasTr = false;
+      }
+
+      if (!wrapTag) continue;
+
+      var box = document.createElement(wrapTag.toLowerCase());
+      if (wrapTag === 'A' && cur.getAttribute('href')) {
+        box.setAttribute('href', cur.getAttribute('href'));
+      }
+      if (wrapTag === 'OL' && cur.getAttribute('start')) {
+        box.setAttribute('start', cur.getAttribute('start'));
+      }
+      if (wrapTag === 'CODE' && cur.className) {
+        box.className = cur.className;
+      }
+      box.appendChild(wrapped);
+
+      var nextFrag = document.createDocumentFragment();
+      nextFrag.appendChild(box);
+      wrapped = nextFrag;
+    }
+
+    return wrapped;
+  }
+
   function onCopy(e) {
-    if (!enabled) return;
+    if (bypassSelfCopy || !enabled) return;
 
     var clipboard = e.clipboardData;
     if (!clipboard) return;
@@ -172,7 +238,7 @@
     var fragment = null;
 
     try {
-      fragment = range.cloneContents();
+      fragment = wrapSelectionFragment(range.cloneContents(), range);
     } catch (err) {
       fragment = null;
     }
@@ -228,6 +294,9 @@
     e.preventDefault();
     e.stopImmediatePropagation();
 
+    var rawText = text || String(selection.toString() || '');
+    lastRaw = rawText ? { source: 'content', plain: rawText } : null;
+
     var types = [];
     result.blocks.forEach(function (b) {
       if (types.indexOf(b.type) === -1) types.push(b.type);
@@ -235,7 +304,7 @@
     log('скопировано через ' + source + ': ' + result.blocks.length +
       ' блоков [' + types.join(', ') + ']', '| теги:', tags || '(пусто)');
 
-    showToast();
+    showToast({ canUndo: !!lastRaw });
   }
 
   /* ---------- спасение кнопки «Скопировать ответ» ---------- */
@@ -263,8 +332,8 @@
   }
 
   // Кнопка копирования: любая с подписью «скопировать / copy», кроме копирования
-  // кода и ссылок. Подпись может висеть на самой кнопке, на иконке или на
-  // обёртке, поэтому поднимаемся по дереву.
+  // кода, ссылок и собственного запроса пользователя. Подпись может висеть на
+  // самой кнопке, на иконке или на обёртке, поэтому поднимаемся по дереву.
   function asCopyButton(target) {
     var el = target;
 
@@ -272,8 +341,11 @@
       var label = buttonLabel(el);
       if (!label) continue;
       if (!/(скопир|копир|copy)/i.test(label)) continue;
-      if (/(код|code|ссылк|link|url)/i.test(label)) return null;
-      if (el.closest && el.closest('pre, code, [class*="code-block"], [class*="codeblock"]')) {
+      if (/(код|code|ссылк|link|url|запрос|промпт|prompt|query)/i.test(label)) return null;
+      if (el.closest && el.closest(
+        'pre, code, [class*="code-block"], [class*="codeblock"], ' +
+        'user-query, [class*="user-query"], [class*="query-content"], [data-test-id*="user"]'
+      )) {
         return null;
       }
       return el;
@@ -308,7 +380,7 @@
 
   function safeConvert(el) {
     try {
-      return window.MDConv.convertDom(el, { dashes: dashes });
+      return window.MDConv.convertDom(el, convOptions());
     } catch (err) {
       return null;
     }
@@ -319,30 +391,33 @@
     var plain = result.plain;
 
     function legacy() {
-      var holder = document.createElement('div');
-      holder.contentEditable = 'true';
-      holder.style.cssText = 'position:fixed;left:-9999px;top:0;white-space:pre-wrap;';
-      holder.innerHTML = html;
-      document.body.appendChild(holder);
+      var ta = document.createElement('textarea');
+      ta.value = plain || ' ';
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
 
-      var range = document.createRange();
-      range.selectNodeContents(holder);
+      function onLegacyCopy(e) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        e.clipboardData.setData('text/plain', plain || '');
+        if (html) e.clipboardData.setData('text/html', html);
+      }
 
-      var selection = window.getSelection();
-      var saved = selection.rangeCount ? selection.getRangeAt(0) : null;
-      selection.removeAllRanges();
-      selection.addRange(range);
+      document.addEventListener('copy', onLegacyCopy, true);
+      bypassSelfCopy = true;
 
       var ok = false;
       try {
+        ta.focus();
+        ta.select();
         ok = document.execCommand('copy');
       } catch (err) {
         ok = false;
       }
 
-      selection.removeAllRanges();
-      if (saved) selection.addRange(saved);
-      holder.remove();
+      bypassSelfCopy = false;
+      document.removeEventListener('copy', onLegacyCopy, true);
+      ta.remove();
       return ok;
     }
 
@@ -351,15 +426,61 @@
         'text/plain': new Blob([plain], { type: 'text/plain' }),
         'text/html': new Blob([html], { type: 'text/html' })
       })]).then(function () {
-        showToast();
+        showToast({ canUndo: !!lastRaw });
       }).catch(function () {
-        if (legacy()) showToast();
+        if (legacy()) showToast({ canUndo: !!lastRaw });
         else log('кнопка: не удалось записать буфер');
       });
       return;
     }
 
-    if (legacy()) showToast();
+    if (legacy()) showToast({ canUndo: !!lastRaw });
+  }
+
+  function writePlainClipboard(text) {
+    function legacyPlain() {
+      var ta = document.createElement('textarea');
+      ta.value = text || '';
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
+      document.body.appendChild(ta);
+      bypassSelfCopy = true;
+      var ok = false;
+      try {
+        ta.focus();
+        ta.select();
+        ok = document.execCommand('copy');
+      } catch (err) {
+        ok = false;
+      }
+      bypassSelfCopy = false;
+      ta.remove();
+      return ok;
+    }
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text || '').catch(function () {
+        legacyPlain();
+      });
+    }
+    legacyPlain();
+    return Promise.resolve();
+  }
+
+  function restoreRaw() {
+    if (!lastRaw) return;
+    var saved = lastRaw;
+    lastRaw = null;
+
+    if (saved.source === 'main') {
+      try {
+        window.dispatchEvent(new CustomEvent('mdconv:restore-raw'));
+      } catch (err) { /* ignore */ }
+      return;
+    }
+
+    writePlainClipboard(saved.plain).then(function () {
+      showRestoredToast();
+    });
   }
 
   // Готовим результат ещё на pointerdown и гасим событие до обработчика Gemini:
@@ -379,7 +500,8 @@
     var result = safeConvert(found.el);
     if (!isUsable(result)) return;
 
-    pendingCopy = { btn: btn, result: result, at: Date.now() };
+    var rawElText = String(found.el.innerText || found.el.textContent || '').trim();
+    pendingCopy = { btn: btn, result: result, raw: rawElText, at: Date.now() };
     e.stopImmediatePropagation();
   }
 
@@ -402,9 +524,11 @@
     }
 
     var result = null;
+    var rawText = '';
 
     if (pendingCopy && pendingCopy.btn === btn && Date.now() - pendingCopy.at < 3000) {
       result = pendingCopy.result;
+      rawText = pendingCopy.raw || '';
     } else {
       var found = findResponseContainer(btn);
       if (!found) {
@@ -412,6 +536,7 @@
         return;
       }
       result = safeConvert(found.el);
+      rawText = String(found.el.innerText || found.el.textContent || '').trim();
     }
 
     pendingCopy = null;
@@ -424,45 +549,94 @@
     e.preventDefault();
     e.stopImmediatePropagation();
 
+    lastRaw = rawText ? { source: 'content', plain: rawText } : null;
     writeClipboard(result);
     log('кнопка «скопировать ответ» перехвачена: ' + result.blocks.length + ' блоков');
   }
 
-  function showToast() {
-    if (!toastHost) {
-      toastHost = document.createElement('div');
-      toastHost.style.cssText =
-        'position:fixed;z-index:2147483647;right:16px;bottom:16px;pointer-events:none;';
+  function ensureToast() {
+    if (toastHost) return;
 
-      var shadow = toastHost.attachShadow({ mode: 'open' });
-      shadow.innerHTML =
-        '<style>' +
-        '.t{display:flex;gap:10px;align-items:flex-start;padding:11px 16px 12px;border-radius:12px;' +
-        'background:rgba(17,20,24,.95);color:#fff;' +
-        'font:500 13px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;' +
-        'box-shadow:0 10px 30px rgba(0,0,0,.3);opacity:0;transform:translateY(10px);' +
-        'transition:opacity .18s ease,transform .18s ease;max-width:300px;}' +
-        '.t.on{opacity:1;transform:none;}' +
-        '.ic{width:18px;height:18px;margin-top:1px;border-radius:50%;background:#22c55e;color:#06240f;' +
-        'display:grid;place-items:center;font-size:11px;font-weight:800;flex:0 0 auto;}' +
-        '.sub{color:#9aa5b1;font-weight:400;font-size:11.5px;margin-top:3px;letter-spacing:.01em;}' +
-        '</style>' +
-        '<div class="t">' +
-          '<span class="ic">✓</span>' +
-          '<span>Скопировано с форматированием' +
-            '<div class="sub">rich HTML · Telegram · Gmail · WhatsApp</div>' +
-          '</span>' +
-        '</div>';
+    toastHost = document.createElement('div');
+    toastHost.style.cssText =
+      'position:fixed;z-index:2147483647;right:16px;bottom:16px;pointer-events:none;';
 
-      document.documentElement.appendChild(toastHost);
-      toastBox = shadow.querySelector('.t');
-    }
+    var shadow = toastHost.attachShadow({ mode: 'open' });
+    shadow.innerHTML =
+      '<style>' +
+      '.t{display:flex;gap:10px;align-items:center;padding:10px 13px 11px 14px;border-radius:12px;' +
+      'background:rgba(17,20,24,.95);color:#fff;pointer-events:none;' +
+      'font:500 13px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;' +
+      'box-shadow:0 10px 30px rgba(0,0,0,.32);opacity:0;transform:translateY(10px);' +
+      'transition:opacity .18s ease,transform .18s ease;max-width:360px;}' +
+      '.t.on{opacity:1;transform:none;pointer-events:auto;}' +
+      '.ic{width:18px;height:18px;border-radius:50%;background:#22c55e;color:#06240f;' +
+      'display:grid;place-items:center;font-size:11px;font-weight:800;flex:0 0 auto;}' +
+      '.msg{min-width:0;flex:1 1 auto;}' +
+      '.sub{color:#9aa5b1;font-weight:400;font-size:11.5px;margin-top:2px;letter-spacing:.01em;}' +
+      '.undo{appearance:none;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.08);' +
+      'color:#e5e9f0;border-radius:7px;padding:5px 9px;font:600 11.5px/1 inherit;cursor:pointer;' +
+      'flex:0 0 auto;white-space:nowrap;transition:background .14s ease,border-color .14s ease;}' +
+      '.undo:hover{background:rgba(255,255,255,.18);border-color:rgba(255,255,255,.38);}' +
+      '.undo.hide{display:none;}' +
+      '</style>' +
+      '<div class="t">' +
+        '<span class="ic">✓</span>' +
+        '<div class="msg">' +
+          '<div class="title">Скопировано с форматированием</div>' +
+          '<div class="sub"></div>' +
+        '</div>' +
+        '<button type="button" class="undo">Как есть</button>' +
+      '</div>';
 
-    toastBox.classList.add('on');
+    document.documentElement.appendChild(toastHost);
+    toastBox = shadow.querySelector('.t');
+    toastTitle = shadow.querySelector('.title');
+    toastSub = shadow.querySelector('.sub');
+    toastUndo = shadow.querySelector('.undo');
+
+    toastBox.addEventListener('mouseenter', function () {
+      toastHover = true;
+      clearTimeout(toastTimer);
+    });
+    toastBox.addEventListener('mouseleave', function () {
+      toastHover = false;
+      scheduleToastHide(1800);
+    });
+    toastUndo.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      restoreRaw();
+    });
+  }
+
+  function scheduleToastHide(ms) {
     clearTimeout(toastTimer);
+    if (toastHover) return;
     toastTimer = setTimeout(function () {
-      toastBox.classList.remove('on');
-    }, 2100);
+      if (toastBox) toastBox.classList.remove('on');
+    }, ms);
+  }
+
+  function showToast(opts) {
+    ensureToast();
+    var canUndo = !!(opts && opts.canUndo);
+    toastTitle.textContent = 'Скопировано с форматированием';
+    toastSub.textContent = profile === 'docs'
+      ? 'документы · Gmail · Docs · Notion'
+      : 'rich HTML · Telegram · Gmail · WhatsApp';
+    toastUndo.classList.toggle('hide', !canUndo);
+    toastBox.classList.add('on');
+    scheduleToastHide(canUndo ? 3400 : 2100);
+  }
+
+  function showRestoredToast() {
+    ensureToast();
+    toastTitle.textContent = 'Скопировано как есть';
+    toastSub.textContent = 'оригинальный текст в буфере';
+    toastUndo.classList.add('hide');
+    toastBox.classList.add('on');
+    scheduleToastHide(1600);
   }
 
   // window + capture: регистрируемся раньше самой страницы, чтобы её
@@ -473,4 +647,23 @@
   // ей сработать, в буфер уйдёт плоский текст, а из него разметку не вернуть.
   window.addEventListener('pointerdown', onPointerDown, true);
   window.addEventListener('click', onClickCopyResponse, true);
+
+  // Обратная связь от clipboard-main.js (MAIN world) при перехвате кнопок Copy.
+  window.addEventListener('mdconv:copied', function (e) {
+    if (!enabled) return;
+    var detail = e && e.detail ? e.detail : null;
+    if (detail) {
+      var types = Array.isArray(detail.types) ? detail.types.join(', ') : '';
+      log('кнопка «скопировать» перехвачена (' + (detail.source || 'button') + '): ' +
+        (detail.count || 0) + ' блоков' + (types ? ' [' + types + ']' : ''));
+      lastRaw = detail.hasRaw ? { source: 'main' } : null;
+    } else {
+      lastRaw = null;
+    }
+    showToast({ canUndo: !!lastRaw });
+  });
+
+  window.addEventListener('mdconv:restored', function () {
+    showRestoredToast();
+  });
 })();

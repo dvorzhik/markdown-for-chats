@@ -98,10 +98,12 @@
   function dashesInList(list) {
     return assign({}, list, {
       items: list.items.map(function (item) {
-        return {
+        var next = {
           runs: dashesInRuns(item.runs),
           children: item.children.map(dashesInList)
         };
+        if (item.checked !== undefined) next.checked = item.checked;
+        return next;
       })
     });
   }
@@ -237,7 +239,34 @@
     return -1;
   }
 
+  // Автоссылки: не захватываем хвостовую пунктуацию и несбалансированные скобки.
   var URL_RE = /(https?:\/\/[^\s<>"'`]+)/;
+
+  function splitTrailingPunct(url) {
+    var end = url.length;
+    while (end > 0) {
+      var ch = url.charAt(end - 1);
+      if (/[.,;:!?]/.test(ch)) {
+        end--;
+        continue;
+      }
+      if (ch === ')' || ch === ']' || ch === '}') {
+        var open = ch === ')' ? '(' : (ch === ']' ? '[' : '{');
+        var slice = url.slice(0, end);
+        var opens = (slice.split(open).length - 1);
+        var closes = (slice.split(ch).length - 1);
+        if (closes > opens) {
+          end--;
+          continue;
+        }
+      }
+      break;
+    }
+    return {
+      url: url.slice(0, end),
+      tail: url.slice(end)
+    };
+  }
 
   function linkify(runs) {
     var out = [];
@@ -251,13 +280,51 @@
       for (var p = 0; p < parts.length; p++) {
         var piece = parts[p];
         if (!piece) continue;
-        var nr = assign({}, r);
-        nr.t = piece;
-        if (p % 2 === 1) nr.href = piece;
-        out.push(nr);
+        if (p % 2 === 1) {
+          var split = splitTrailingPunct(piece);
+          if (split.url) {
+            var nr = assign({}, r);
+            nr.t = split.url;
+            nr.href = split.url;
+            out.push(nr);
+          }
+          if (split.tail) {
+            var tr = assign({}, r);
+            tr.t = split.tail;
+            out.push(tr);
+          }
+        } else {
+          var pr = assign({}, r);
+          pr.t = piece;
+          out.push(pr);
+        }
       }
     }
     return out;
+  }
+
+  // Позиция закрывающего парного маркера (** / __ / ~~ / *** / ___) или -1.
+  function findDelimClose(src, open, marker) {
+    var len = marker.length;
+    var isUnder = marker.charAt(0) === '_';
+    if (isUnder && open > 0 && /[A-Za-z0-9А-Яа-яЁё]/.test(src[open - 1])) return -1;
+    if (/\s/.test(src[open + len] || '')) return -1;
+
+    for (var i = open + len; i <= src.length - len; i++) {
+      var c = src[i];
+      if (c === '\\') {
+        i++;
+        continue;
+      }
+      if (c === '\n') return -1;
+      if (src.slice(i, i + len) === marker) {
+        if (i === open + len) return -1;
+        if (/\s/.test(src[i - 1])) continue;
+        if (isUnder && /[A-Za-z0-9А-Яа-яЁё]/.test(src[i + len] || '')) continue;
+        return i;
+      }
+    }
+    return -1;
   }
 
   function parseInline(src, ctx) {
@@ -333,11 +400,24 @@
         }
       }
 
+      // ***жирный курсив*** / ___жирный курсив___
+      if (src.slice(i, i + 3) === '***' || src.slice(i, i + 3) === '___') {
+        var biMarker = src.slice(i, i + 3);
+        var biEnd = findDelimClose(src, i, biMarker);
+        if (biEnd !== -1) {
+          var innerBI = parseInline(src.slice(i + 3, biEnd), assign({}, ctx, { b: 1, i: 1 }));
+          flush();
+          out.push.apply(out, innerBI);
+          i = biEnd + 3;
+          continue;
+        }
+      }
+
       // **жирный** / __жирный__
-      if (src.substr(i, 2) === '**' || src.substr(i, 2) === '__') {
-        var bMarker = src.substr(i, 2);
-        var bEnd = src.indexOf(bMarker, i + 2);
-        if (bEnd > i + 1 && src[bEnd - 1] !== ' ') {
+      if (src.slice(i, i + 2) === '**' || src.slice(i, i + 2) === '__') {
+        var bMarker = src.slice(i, i + 2);
+        var bEnd = findDelimClose(src, i, bMarker);
+        if (bEnd !== -1) {
           var innerB = parseInline(src.slice(i + 2, bEnd), assign({}, ctx, { b: 1 }));
           flush();
           out.push.apply(out, innerB);
@@ -347,9 +427,9 @@
       }
 
       // ~~зачёркнутый~~
-      if (src.substr(i, 2) === '~~') {
-        var sEnd = src.indexOf('~~', i + 2);
-        if (sEnd > i + 1) {
+      if (src.slice(i, i + 2) === '~~') {
+        var sEnd = findDelimClose(src, i, '~~');
+        if (sEnd !== -1) {
           var innerS = parseInline(src.slice(i + 2, sEnd), assign({}, ctx, { s: 1 }));
           flush();
           out.push.apply(out, innerS);
@@ -441,7 +521,7 @@
   function isTableStart(lines, i) {
     if (i + 1 >= lines.length) return false;
     if (lines[i].indexOf('|') === -1) return false;
-    return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(lines[i + 1]);
+    return /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)+\|?\s*$/.test(lines[i + 1]);
   }
 
   function parseTable(lines, start) {
@@ -528,7 +608,16 @@
         i++;
       }
 
-      items.push({ runs: parseInline(content, {}), children: [] });
+      var taskMatch = !first.ordered && /^\[([ xX])\]\s+(.*)$/.exec(content);
+      var checked = null;
+      if (taskMatch) {
+        checked = taskMatch[1].toLowerCase() === 'x';
+        content = taskMatch[2];
+      }
+
+      var itemObj = { runs: parseInline(content, {}), children: [] };
+      if (checked !== null) itemObj.checked = checked;
+      items.push(itemObj);
     }
 
     return {
@@ -569,10 +658,12 @@
       var fenceMatch = /^\s*(`{3,}|~{3,})\s*([\w+#.-]*)\s*$/.exec(line);
       if (fenceMatch) {
         var fence = fenceMatch[1];
+        var fenceChar = fence.charAt(0);
+        var fenceCloseRe = new RegExp('^\\s*' + fenceChar + '{' + fence.length + ',}\\s*$');
         var lang = fenceMatch[2] || '';
         var buf = [];
         i++;
-        while (i < lines.length && lines[i].trim().indexOf(fence) !== 0) {
+        while (i < lines.length && !fenceCloseRe.test(lines[i])) {
           buf.push(lines[i]);
           i++;
         }
@@ -777,6 +868,27 @@
     return makeRun(alt, ctx, src ? { href: src, image: 1 } : { image: 1 });
   }
 
+  function codeTextOf(node) {
+    var out = '';
+    var kids = node.childNodes;
+    if (!kids) return String(node.textContent || '');
+
+    for (var i = 0; i < kids.length; i++) {
+      var ch = kids[i];
+      if (ch.nodeType === 3) {
+        out += ch.nodeValue;
+      } else if (ch.nodeType === 1) {
+        if (SKIP_TAGS[ch.tagName] || isHiddenEl(ch)) continue;
+        if (ch.tagName === 'BR') {
+          out += '\n';
+        } else {
+          out += codeTextOf(ch);
+        }
+      }
+    }
+    return out;
+  }
+
   function preFromDom(el) {
     var code = el.querySelector ? el.querySelector('code') : null;
     var lang = '';
@@ -784,11 +896,61 @@
       var m = /(?:language|lang)-([\w+#.-]+)/.exec(String(code.className));
       if (m) lang = m[1];
     }
+    var src = code || el;
+    var text = src.childNodes && src.childNodes.length ? codeTextOf(src) : String(src.textContent || '');
     return {
       type: 'code',
       lang: lang,
-      text: String(el.textContent || '').replace(/\n$/, '')
+      text: text.replace(/\n$/, '')
     };
+  }
+
+  function listItemFromDom(li) {
+    var runs = [];
+    var sublists = [];
+    var checked = null;
+    var nodes = li.childNodes;
+
+    for (var j = 0; j < nodes.length; j++) {
+      var node = nodes[j];
+
+      if (node.nodeType === 1 && (node.tagName === 'UL' || node.tagName === 'OL')) {
+        sublists.push(listFromDom(node));
+        continue;
+      }
+
+      if (node.nodeType === 1 && node.tagName === 'INPUT' &&
+          String(node.getAttribute && node.getAttribute('type') || node.type || '').toLowerCase() === 'checkbox') {
+        checked = !!(node.checked || (node.hasAttribute && node.hasAttribute('checked')));
+        continue;
+      }
+
+      if (node.nodeType === 1) {
+        if (SKIP_TAGS[node.tagName] || isHiddenEl(node)) continue;
+        if (checked === null && node.querySelector) {
+          var cb = node.querySelector('input[type="checkbox"]');
+          if (cb) checked = !!(cb.checked || (cb.hasAttribute && cb.hasAttribute('checked')));
+        }
+        var nodeCtx = styleContext(node, {});
+        if (BLOCK_TAGS[node.tagName]) {
+          var blockRuns = inlineRuns(node, nodeCtx);
+          if (runs.length && blockRuns.length) runs.push(makeRun(' ', {}));
+          runs.push.apply(runs, blockRuns);
+          continue;
+        }
+        runs.push.apply(runs, inlineRuns(node, nodeCtx));
+        continue;
+      }
+
+      if (node.nodeType === 3) {
+        var t = normText(node.nodeValue);
+        if (t) runs.push(makeRun(t, {}));
+      }
+    }
+
+    var itemObj = { runs: trimRuns(runs), children: sublists };
+    if (checked !== null) itemObj.checked = checked;
+    return itemObj;
   }
 
   function listFromDom(el) {
@@ -798,39 +960,7 @@
     for (var i = 0; i < children.length; i++) {
       var li = children[i];
       if (li.tagName !== 'LI') continue;
-
-      var runs = [];
-      var sublists = [];
-      var nodes = li.childNodes;
-
-      for (var j = 0; j < nodes.length; j++) {
-        var node = nodes[j];
-
-        if (node.nodeType === 1 && (node.tagName === 'UL' || node.tagName === 'OL')) {
-          sublists.push(listFromDom(node));
-          continue;
-        }
-
-        if (node.nodeType === 1) {
-          if (SKIP_TAGS[node.tagName] || isHiddenEl(node)) continue;
-          var nodeCtx = styleContext(node, {});
-          if (BLOCK_TAGS[node.tagName]) {
-            var blockRuns = inlineRuns(node, nodeCtx);
-            if (runs.length && blockRuns.length) runs.push(makeRun(' ', {}));
-            runs.push.apply(runs, blockRuns);
-            continue;
-          }
-          runs.push.apply(runs, inlineRuns(node, nodeCtx));
-          continue;
-        }
-
-        if (node.nodeType === 3) {
-          var t = normText(node.nodeValue);
-          if (t) runs.push(makeRun(t, {}));
-        }
-      }
-
-      items.push({ runs: trimRuns(runs), children: sublists });
+      items.push(listItemFromDom(li));
     }
 
     return {
@@ -943,12 +1073,51 @@
         out.push(listFromDom(el));
         return;
       }
-      if (tag === 'TABLE') {
+      // Частичное выделение внутри списка: осиротевшие <li> без <ul>/<ol>.
+      if (tag === 'LI') {
+        flush();
+        var item = listItemFromDom(el);
+        var prevBlock = out.length ? out[out.length - 1] : null;
+        if (prevBlock && prevBlock.type === 'list' && !prevBlock.ordered && prevBlock._orphan) {
+          prevBlock.items.push(item);
+        } else {
+          out.push({ type: 'list', ordered: false, start: 1, items: [item], _orphan: true });
+        }
+        return;
+      }
+      if (tag === 'TABLE' || tag === 'THEAD' || tag === 'TBODY' || tag === 'TFOOT') {
         var table = tableFromDom(el);
         if (table) {
           flush();
           out.push(table);
         }
+        return;
+      }
+      // Частичное выделение строк таблицы: осиротевшие <tr> без <table>.
+      if (tag === 'TR') {
+        flush();
+        var rowCells = [];
+        var trKids = el.children || [];
+        for (var ci = 0; ci < trKids.length; ci++) {
+          var cellEl = trKids[ci];
+          if (cellEl.tagName === 'TD' || cellEl.tagName === 'TH') {
+            rowCells.push(trimRuns(inlineRuns(cellEl, {})));
+          }
+        }
+        if (rowCells.length) {
+          var lastTbl = out.length ? out[out.length - 1] : null;
+          if (lastTbl && lastTbl.type === 'table' && lastTbl._orphan) {
+            lastTbl.rows.push(rowCells);
+          } else {
+            out.push({ type: 'table', head: rowCells, align: [], rows: [], _orphan: true });
+          }
+        }
+        return;
+      }
+      if (tag === 'TD' || tag === 'TH') {
+        flush();
+        var cellRuns = trimRuns(inlineRuns(el, {}));
+        if (cellRuns.length) out.push({ type: 'para', runs: cellRuns });
         return;
       }
 
@@ -1013,11 +1182,38 @@
 
   /* ============================== renderers ============================== */
 
-  function runsToHtml(runs) {
-    var out = '';
+  // Склеиваем смежные runs с одинаковыми стилями — меньше мусорных тегов
+  // и корректнее маркеры WhatsApp (например, <b>раз</b><b> два</b> → *раз два*).
+  function sameStyle(a, b) {
+    return !!a.b === !!b.b && !!a.i === !!b.i && !!a.s === !!b.s &&
+      !!a.code === !!b.code && !!a.image === !!b.image && (a.href || '') === (b.href || '');
+  }
 
+  function mergeRuns(runs) {
+    var out = [];
     for (var i = 0; i < runs.length; i++) {
       var r = runs[i];
+      if (!r) continue;
+      if (r.br) {
+        out.push(r);
+        continue;
+      }
+      var prev = out.length ? out[out.length - 1] : null;
+      if (prev && !prev.br && prev.t !== undefined && r.t !== undefined && sameStyle(prev, r)) {
+        out[out.length - 1] = assign({}, prev, { t: prev.t + r.t });
+      } else {
+        out.push(r);
+      }
+    }
+    return out;
+  }
+
+  function runsToHtml(runs) {
+    var merged = mergeRuns(runs);
+    var out = '';
+
+    for (var i = 0; i < merged.length; i++) {
+      var r = merged[i];
       if (r.br) {
         out += '<br>';
         continue;
@@ -1035,11 +1231,35 @@
     return out;
   }
 
+  // В WhatsApp маркеры (*жирный*, _курсив_, ~зачёркнутый~) не срабатывают,
+  // если на краях внутри них стоят пробелы. Выносим крайние пробелы наружу.
+  function wrapWhatsApp(text, r) {
+    if (!r.s && !r.i && !r.b) return text;
+    var lead = '';
+    var trail = '';
+    var mLead = /^(\s+)/.exec(text);
+    if (mLead) {
+      lead = mLead[1];
+      text = text.slice(lead.length);
+    }
+    var mTrail = /(\s+)$/.exec(text);
+    if (mTrail) {
+      trail = mTrail[1];
+      text = text.slice(0, text.length - trail.length);
+    }
+    if (!text) return lead + trail;
+    if (r.s) text = '~' + text + '~';
+    if (r.i) text = '_' + text + '_';
+    if (r.b) text = '*' + text + '*';
+    return lead + text + trail;
+  }
+
   function runsToPlain(runs) {
+    var merged = mergeRuns(runs);
     var out = '';
 
-    for (var i = 0; i < runs.length; i++) {
-      var r = runs[i];
+    for (var i = 0; i < merged.length; i++) {
+      var r = merged[i];
 
       if (r.br) {
         out += '\n';
@@ -1067,11 +1287,7 @@
         continue;
       }
 
-      if (r.s) t = '~' + t + '~';
-      if (r.i) t = '_' + t + '_';
-      if (r.b) t = '*' + t + '*';
-
-      out += t;
+      out += wrapWhatsApp(t, r);
     }
 
     return out;
@@ -1103,9 +1319,40 @@
     return seen && numeric ? 'right' : '';
   }
 
+  var graphemeSegmenter = (typeof Intl !== 'undefined' && Intl.Segmenter)
+    ? new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+    : null;
+
+  function isWideGrapheme(g) {
+    var cp = g.codePointAt(0);
+    if (!cp) return false;
+    // Эмодзи, пиктограммы, CJK и полноширинные символы занимают ~2 ячейки в моноширинном шрифте.
+    if (cp >= 0x1F300) return true;
+    if ((cp >= 0x2600 && cp <= 0x27BF) && (g.indexOf('\uFE0F') !== -1 || cp === 0x2705 || cp === 0x274C || cp === 0x26A0 || cp === 0x2B50)) {
+      return true;
+    }
+    if ((cp >= 0x1100 && cp <= 0x115F) || (cp >= 0x2E80 && cp <= 0xA4CF) ||
+        (cp >= 0xAC00 && cp <= 0xD7A3) || (cp >= 0xF900 && cp <= 0xFAFF) ||
+        (cp >= 0xFF00 && cp <= 0xFF60) || (cp >= 0xFFE0 && cp <= 0xFFE6)) {
+      return true;
+    }
+    return false;
+  }
+
+  function displayWidth(str) {
+    var s = String(str);
+    if (!graphemeSegmenter) return s.length;
+    var w = 0;
+    var it = graphemeSegmenter.segment(s);
+    for (var seg of it) {
+      w += isWideGrapheme(seg.segment) ? 2 : 1;
+    }
+    return w;
+  }
+
   function padCell(value, width, align) {
     var s = String(value);
-    var diff = Math.max(0, width - s.length);
+    var diff = Math.max(0, width - displayWidth(s));
     if (align === 'right') return repeat(' ', diff) + s;
     if (align === 'center') {
       var left = Math.floor(diff / 2);
@@ -1134,9 +1381,9 @@
       var column = rows.map(function (row) { return row[c] || ''; });
       aligns[c] = alignColumn(column, table.align && table.align[c]);
 
-      var width = (head[c] || '').length;
+      var width = displayWidth(head[c] || '');
       for (var r = 0; r < column.length; r++) {
-        width = Math.max(width, String(column[r]).length);
+        width = Math.max(width, displayWidth(column[r]));
       }
       widths[c] = width;
     }
@@ -1158,7 +1405,7 @@
   function tableFitsPre(table) {
     var grid = tableToGrid(table);
     var widest = grid.split('\n').reduce(function (max, l) {
-      return Math.max(max, l.length);
+      return Math.max(max, displayWidth(l));
     }, 0);
     return widest <= 60;
   }
@@ -1203,14 +1450,20 @@
     }).join('\n\n');
   }
 
+  function listMarker(list, item, index, depth) {
+    if (item.checked === true) return '☑ ';
+    if (item.checked === false) return '☐ ';
+    return list.ordered
+      ? ((list.start || 1) + index) + (depth > 0 ? ')' : '.') + ' '
+      : '• ';
+  }
+
   function listHtml(list, depth) {
     var lines = [];
 
     for (var i = 0; i < list.items.length; i++) {
       var item = list.items[i];
-      var marker = list.ordered
-        ? ((list.start || 1) + i) + (depth > 0 ? ')' : '.') + ' '
-        : '• ';
+      var marker = listMarker(list, item, i, depth);
 
       lines.push(repeat('&nbsp;&nbsp;&nbsp;&nbsp;', depth) + marker + runsToHtml(item.runs));
 
@@ -1227,9 +1480,7 @@
 
     for (var i = 0; i < list.items.length; i++) {
       var item = list.items[i];
-      var marker = list.ordered
-        ? ((list.start || 1) + i) + (depth > 0 ? ')' : '.') + ' '
-        : '• ';
+      var marker = listMarker(list, item, i, depth);
 
       lines.push((depth ? repeat('   ', depth) : '') + marker + runsToPlain(item.runs));
 
@@ -1244,7 +1495,7 @@
   function blockToHtml(block) {
     switch (block.type) {
       case 'heading':
-        return '<b>' + runsToHtml(block.runs) + '</b>';
+        return '<b>' + runsToHtml(stripBold(block.runs)) + '</b>';
       case 'para':
         return runsToHtml(block.runs);
       case 'hr':
@@ -1267,7 +1518,7 @@
   function blockToPlain(block) {
     switch (block.type) {
       case 'heading':
-        return '*' + runsToPlain(block.runs) + '*';
+        return '*' + runsToPlain(stripBold(block.runs)) + '*';
       case 'para':
         return runsToPlain(block.runs);
       case 'hr':
@@ -1290,11 +1541,96 @@
     }
   }
 
-  function blocksToHtmlDocument(blocks) {
-    var body = blocks
-      .map(blockToHtml)
-      .filter(function (chunk) { return chunk !== ''; })
-      .join('<br><br>');
+  /* ================= профиль «Документы / Почта» (семантический HTML) ================= */
+
+  function listDocsHtml(list) {
+    var tag = list.ordered ? 'ol' : 'ul';
+    var startAttr = (list.ordered && list.start && list.start !== 1)
+      ? ' start="' + list.start + '"'
+      : '';
+    var itemsHtml = list.items.map(function (item) {
+      var prefix = item.checked === true ? '☑ ' : (item.checked === false ? '☐ ' : '');
+      var inner = prefix + runsToHtml(item.runs);
+      if (item.children && item.children.length) {
+        inner += item.children.map(listDocsHtml).join('');
+      }
+      return '<li>' + inner + '</li>';
+    }).join('');
+    return '<' + tag + startAttr + '>' + itemsHtml + '</' + tag + '>';
+  }
+
+  function tableDocsHtml(table) {
+    var cols = table.head.length;
+    table.rows.forEach(function (row) {
+      if (row.length > cols) cols = row.length;
+    });
+    if (!cols) return '';
+
+    var aligns = [];
+    for (var c = 0; c < cols; c++) {
+      var colVals = table.rows.map(function (r) { return runsToText(r[c] || []); });
+      aligns[c] = alignColumn(colVals, table.align && table.align[c]);
+    }
+
+    function cellStyle(align, isHead) {
+      var base = 'border:1px solid #d0d7de;padding:6px 10px;vertical-align:top;';
+      if (isHead) base += 'background:#f6f8fa;font-weight:600;';
+      base += 'text-align:' + (align || 'left') + ';';
+      return base;
+    }
+
+    var headCells = '';
+    for (var h = 0; h < cols; h++) {
+      headCells += '<th style="' + cellStyle(aligns[h], true) + '">' +
+        runsToHtml(stripBold(table.head[h] || [])) + '</th>';
+    }
+
+    var bodyRows = table.rows.map(function (row) {
+      var tds = '';
+      for (var k = 0; k < cols; k++) {
+        tds += '<td style="' + cellStyle(aligns[k], false) + '">' +
+          runsToHtml(row[k] || []) + '</td>';
+      }
+      return '<tr>' + tds + '</tr>';
+    }).join('');
+
+    return '<table style="border-collapse:collapse;margin:8px 0;">' +
+      '<thead><tr>' + headCells + '</tr></thead>' +
+      '<tbody>' + bodyRows + '</tbody></table>';
+  }
+
+  function blockToDocsHtml(block) {
+    switch (block.type) {
+      case 'heading': {
+        var lvl = Math.min(Math.max(block.level || 2, 1), 6);
+        return '<h' + lvl + '>' + runsToHtml(stripBold(block.runs)) + '</h' + lvl + '>';
+      }
+      case 'para':
+        return '<p>' + runsToHtml(block.runs) + '</p>';
+      case 'hr':
+        return '<hr>';
+      case 'code':
+        return '<pre style="background:#f5f6f8;padding:10px 12px;border-radius:6px;' +
+          'font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px;' +
+          'white-space:pre-wrap;"><code>' + esc(block.text) + '</code></pre>';
+      case 'quote':
+        return '<blockquote style="margin:8px 0;padding:4px 0 4px 12px;' +
+          'border-left:3px solid #cfd5dd;color:#4a535e;">' +
+          block.blocks.map(blockToDocsHtml).join('') + '</blockquote>';
+      case 'list':
+        return listDocsHtml(block);
+      case 'table':
+        return tableDocsHtml(block);
+      default:
+        return '';
+    }
+  }
+
+  function blocksToHtmlDocument(blocks, opts) {
+    var isDocs = opts && opts.profile === 'docs';
+    var body = isDocs
+      ? blocks.map(blockToDocsHtml).filter(function (chunk) { return chunk !== ''; }).join('')
+      : blocks.map(blockToHtml).filter(function (chunk) { return chunk !== ''; }).join('<br><br>');
 
     return '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body>' +
       body + '</body></html>';
@@ -1347,7 +1683,7 @@
 
     return {
       blocks: blocks,
-      html: blocksToHtmlDocument(blocks),
+      html: blocksToHtmlDocument(blocks, opts),
       plain: blocksToWhatsApp(blocks)
     };
   };
@@ -1358,7 +1694,7 @@
 
     return {
       blocks: blocks,
-      html: blocksToHtmlDocument(blocks),
+      html: blocksToHtmlDocument(blocks, opts),
       plain: blocksToWhatsApp(blocks)
     };
   };

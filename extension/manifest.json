@@ -1,10 +1,13 @@
 {
   "manifest_version": 3,
   "name": "Markdown для чатов",
-  "version": "0.3.2",
-  "description": "Копирует ответы ChatGPT, Gemini и Claude с форматированием: rich HTML для Telegram и Gmail, нативный markup для WhatsApp.",
+  "version": "0.4.0",
+  "description": "Копирует ответы ChatGPT, Gemini и Claude с форматированием: rich HTML для Telegram, Gmail и Docs, нативный markup для WhatsApp.",
   "minimum_chrome_version": "111",
-  "permissions": ["storage", "clipboardWrite", "clipboardRead"],
+  "permissions": ["storage", "clipboardWrite", "clipboardRead", "activeTab", "contextMenus", "scripting"],
+  "background": {
+    "service_worker": "src/background.js"
+  },
   "action": {
     "default_title": "Markdown для чатов",
     "default_popup": "src/popup.html",
@@ -27,9 +30,12 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://gemini.google.com/*",
+        "https://aistudio.google.com/*",
+        "https://notebooklm.google.com/*",
         "https://claude.ai/*",
         "https://chat.deepseek.com/*",
         "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*",
         "https://grok.com/*",
         "https://copilot.microsoft.com/*",
         "https://chat.mistral.ai/*"
@@ -42,9 +48,12 @@
         "https://chatgpt.com/*",
         "https://chat.openai.com/*",
         "https://gemini.google.com/*",
+        "https://aistudio.google.com/*",
+        "https://notebooklm.google.com/*",
         "https://claude.ai/*",
         "https://chat.deepseek.com/*",
         "https://www.perplexity.ai/*",
+        "https://perplexity.ai/*",
         "https://grok.com/*",
         "https://copilot.microsoft.com/*",
         "https://chat.mistral.ai/*"
